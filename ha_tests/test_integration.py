@@ -238,8 +238,12 @@ async def test_multiple_entries(hass):
         patch.object(StashClient, "query", empty),
         patch.object(StashClient, "metadata", autospec=True) as action,
     ):
-        for entry in (a, b):
-            assert await hass.config_entries.async_setup(entry.entry_id)
+        from homeassistant.setup import async_setup_component
+
+        assert await async_setup_component(hass, "stash_ha", {})
+        await hass.async_block_till_done()
+        assert a.state is b.state is ConfigEntryState.LOADED
+        assert a.runtime_data.playback.store is not b.runtime_data.playback.store
         with pytest.raises(ServiceValidationError):
             await hass.services.async_call(
                 "stash_ha", "metadata_clean", {}, blocking=True
