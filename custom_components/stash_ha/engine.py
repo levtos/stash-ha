@@ -51,6 +51,8 @@ def signals(data, watch):
             when = item["last_played_at"]
             stamp = None
             if when is not None:
+                if not isinstance(when, str) or len(when) > 64:
+                    raise ValueError
                 dt = datetime.fromisoformat(when)
                 if dt.tzinfo is None:
                     raise ValueError
@@ -101,6 +103,10 @@ class Engine:
                 self.mapping.pop(sid)
 
     def update(self, items, now, utc):
+        if self.failed:
+            for sid, missing_at in self.missing.items():
+                if now - missing_at >= RESERVE:
+                    self.mapping.pop(sid, None)
         if self.failed and self.last is not None and now - self.last >= RECOVERY:
             self.samples.clear()
             self.active.clear()
@@ -128,6 +134,10 @@ class Engine:
             if now - start >= GRACE:
                 del self.active[sid]
         if len(self.active) > 64:
+            # Drop comparisons rather than send an unbounded follow-up query.
+            self.active.clear()
+            self.mapping.clear()
+            self.samples.clear()
             raise Invalid("Tracking capacity reached")
         self.missing = {
             sid: self.missing.get(sid, now) for sid in self.active if sid not in items

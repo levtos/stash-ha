@@ -118,6 +118,8 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
         self.closed = False
         self.revision = 0
         self.webhook_after = 0
+        self.detail_retry = {}
+        self._slow_retry = 5
         self.hints = {}
         self.storage_lock = asyncio.Lock()
 
@@ -140,6 +142,7 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
             self.last_played = {
                 "id": last["scene_id"],
                 "title": last.get("title"),
+                "last_played_at": last.get("last_played_at"),
                 "studio": last.get("studio"),
                 "performers": last.get("performers", []),
             }
@@ -176,6 +179,7 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
 
     def invalidate(self):
         self.details.clear()
+        self.detail_retry.clear()
         self.covers.invalidate()
         self.revision += 1
 
@@ -183,7 +187,10 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
         self.details = {
             sid: v for sid, v in self.details.items() if sid in ids and now - v[0] < 300
         }
-        need = sorted(ids - self.details.keys())
+        self.detail_retry = {
+            sid: t for sid, t in self.detail_retry.items() if sid in ids and t > now
+        }
+        need = sorted(ids - self.details.keys() - self.detail_retry.keys())
         if not need:
             return
         generation = self.revision
@@ -192,12 +199,17 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
         except AuthError:
             raise
         except StashError:
+            self.detail_retry.update({sid: now + self._slow_retry for sid in need})
+            self._slow_retry = min(self._slow_retry * 2, 60)
             return
+        self._slow_retry = 5
         if generation != self.revision:
             return
         for sid in need:
             if sid in values:
                 self.details[sid] = (now, clean(values[sid]))
+            else:
+                self.detail_retry[sid] = now + 30
 
     async def _async_update_data(self):
         try:
@@ -264,6 +276,11 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
         if top and top in self.details:
             self.last_played = summarise_last_played(scene(top))
             self.last_played.pop("screenshot", None)
+        if top and top not in self.details and self.last_played.get("id") != top:
+            self.last_played = {
+                "id": top,
+                "last_played_at": items[top]["last_played_at"],
+            }
         if self.engine.missing:
             self.history.suspend()
         else:

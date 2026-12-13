@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
+from datetime import datetime
 import json
 from .engine import RECOVERY, number
 
@@ -82,6 +83,7 @@ def valid(group, closed):
                 "title",
                 "studio",
                 "performers",
+                "last_played_at",
                 "first_observed_at",
                 "last_observed_at",
                 "intervals",
@@ -90,6 +92,14 @@ def valid(group, closed):
             a, b = row["first_observed_at"], row["last_observed_at"]
             if not number(a) or not number(b) or not start <= a <= b <= end:
                 return None
+            if "last_played_at" in row:
+                stamp = row["last_played_at"]
+                if (
+                    not isinstance(stamp, str)
+                    or len(stamp) > 64
+                    or datetime.fromisoformat(stamp).tzinfo is None
+                ):
+                    return None
             people = row.get("performers", [])
             if not isinstance(people, list) or len(people) > 8:
                 return None
@@ -128,6 +138,7 @@ class History:
 
     def load(self, data):
         if not isinstance(data, dict):
+            self.error = data is not None
             return
         self.done = valid(data.get("completed"), True)
         self.current = valid(data.get("open"), False)
@@ -158,6 +169,8 @@ class History:
             self.current = group = None
             self.live.clear()
             changed = True
+        if not group:
+            self.baseline_at = None
         if group and self.restored and not ids:
             # One cold baseline says nothing about a player already running.
             if self.baseline_at is None:
@@ -218,6 +231,8 @@ class History:
                 by_id[sid] = row
                 group["distinct_count"] = len(by_id)
                 changed = True
+            if scene.get("last_played_at"):
+                row["last_played_at"] = scene["last_played_at"]
             if scene.get("title"):
                 row["title"] = scene["title"][:200]
             if scene.get("studio"):
