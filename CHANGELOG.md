@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 - 2026-12-13
+
+- Infer recent playback with a 30-second grace window, sticky configurable slots, explicit fault handling and bounded recovery. Preserve single titles and existing registry identities.
+- Add a lean two-slot setup for new entries. Keep full legacy defaults on upgrades. Publish structured slot attributes and an erasable last playback group in per-entry HA storage.
+- Batch library queries, fetch details on demand and share normalized images in a bounded RAM cache. Remove raw picture fallbacks. Blur failures return no image.
+- Migration required for webhook senders (X-Stash-Webhook), multi-server writes (config_entry_id), Identify (explicit configured destination) and consumers of raw screenshot URLs. Check title watcher idle exclusions and retain four slots for Prisma.
+- Add credential flows, redacted diagnostics and real Home Assistant integration tests. See README before upgrading.
+
 ## 0.7.1 - 2026-10-25
 
 - Fetch global and per-slot media-player covers through the existing authenticated, NSFW-aware cover helper instead of HA's unauthenticated screenshot fetch.
