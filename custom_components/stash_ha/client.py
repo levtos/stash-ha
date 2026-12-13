@@ -77,28 +77,33 @@ class StashClient:
                 ) as response:
                     if response.status in (401, 403):
                         raise AuthError("Authorization failed")
-                    if response.status != 200:
+                    if response.status not in (200, 400, 422):
                         raise Offline(f"HTTP {response.status}")
                     body = await response.json()
+                    if response.status != 200 and (
+                        not isinstance(body, dict) or not body.get("errors")
+                    ):
+                        raise Invalid("Rejected request")
         except (ClientError, TimeoutError, OSError) as exc:
             raise Offline(type(exc).__name__) from None
         except (ValueError, TypeError):
             raise Invalid("Invalid response") from None
         if not isinstance(body, dict):
             raise Invalid("Invalid envelope")
+        errors = body.get("errors")
+        if isinstance(errors, list) and any(
+            isinstance(e, dict)
+            and isinstance(e.get("extensions"), dict)
+            and e["extensions"].get("code") in ("UNAUTHENTICATED", "FORBIDDEN")
+            for e in errors
+        ):
+            raise AuthError("Authorization failed")
         return body
 
     async def _post(self, query, variables=None):
         body = await self._post_allow_errors(query, variables)
         errors = body.get("errors", [])
         if errors or not isinstance(errors, list):
-            if isinstance(errors, list) and all(
-                isinstance(e, dict)
-                and isinstance(e.get("extensions"), dict)
-                and e["extensions"].get("code") in ("UNAUTHENTICATED", "FORBIDDEN")
-                for e in errors
-            ):
-                raise AuthError("Authorization failed")
             raise Invalid("GraphQL errors")
         if not isinstance(body.get("data"), dict):
             raise Invalid("Missing data")
@@ -190,6 +195,9 @@ class StashClient:
                 b["endpoint"]
                 for b in boxes
                 if endpoint(b["endpoint"]) == b["endpoint"].rstrip("/")
+                and not any(
+                    c in b["endpoint"] for c in ("`", "[", "]", "(", ")", "\n", "\r")
+                )
             ]
         except (KeyError, TypeError, AttributeError):
             raise Invalid("Invalid sources") from None

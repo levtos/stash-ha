@@ -1,6 +1,4 @@
-"""Entities für Stash HA: 9 library sensors + 4 playback sensors + 1 image
-+ 1 media_player.
-"""
+"""Profile-aware entities with stable registry identities."""
 
 from __future__ import annotations
 
@@ -18,7 +16,7 @@ from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import STATE_IDLE, STATE_PLAYING, Platform
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers import entity_registry as er
+from .projection import _Live, PlayerProjection
 from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
@@ -230,29 +228,6 @@ def _short(value):
     return value[:255] if value else None
 
 
-class _Live:
-    @property
-    def available(self):
-        data = self.coordinator.data or {}
-        slot = getattr(self, "_slot", None)
-        return (
-            self.coordinator.last_update_success
-            and data.get("quality") in ("active", "idle", "stale")
-            and (
-                slot not in data.get("uncertain", [])
-                if slot
-                else data.get("quality") != "stale"
-            )
-        )
-
-    async def _image(self):
-        if not self.available:
-            return None
-        scene = self._scene
-        result = await self.coordinator.covers.get(scene)
-        return result if self.available and scene == self._scene else None
-
-
 class _ActiveStreamCountSensor(
     _Live, CoordinatorEntity[StashPlaybackCoordinator], SensorEntity
 ):
@@ -269,7 +244,7 @@ class _ActiveStreamCountSensor(
         self._attr_device_info = _device_info(entry)
 
     @property
-    def native_value(self) -> int:
+    def native_value(self) -> int | None:
         return (self.coordinator.data or {}).get("active_stream_count")
 
 
@@ -345,8 +320,6 @@ class _SlotTitleSensor(
 
     @property
     def native_value(self) -> str:
-        # Empty slot ⇒ the fixed placeholder (meant for the TC ignore list),
-        # never None/"Unbekannt".
         return _short(self._scene.get("title")) if self._scene else SLOT_EMPTY_TITLE
 
     @property
@@ -583,7 +556,7 @@ class _SlotCoverImage(_Image):
 
 
 class _MediaPlayer(
-    _Live, CoordinatorEntity[StashPlaybackCoordinator], MediaPlayerEntity
+    PlayerProjection, CoordinatorEntity[StashPlaybackCoordinator], MediaPlayerEntity
 ):
     """Display-only media player surfacing the most-recent active Stash stream."""
 
@@ -600,7 +573,6 @@ class _MediaPlayer(
         super().__init__(coordinator)
         self._entry = entry
         self._client = client
-        self._cover_entity_id: str | None = None
         self._last_scene_id: str | None = None
         self._position_updated_at: datetime | None = None
 
@@ -621,16 +593,6 @@ class _MediaPlayer(
     @property
     def _is_streaming(self) -> bool:
         return bool(self._scenes)
-
-    def _resolve_cover_entity(self) -> str | None:
-        if self._cover_entity_id:
-            return self._cover_entity_id
-        if self.hass is None:
-            return None
-        cover_uid = unique_id(MODULE_ID, self._entry.entry_id, UID_COVER)
-        registry = er.async_get(self.hass)
-        self._cover_entity_id = registry.async_get_entity_id("image", DOMAIN, cover_uid)
-        return self._cover_entity_id
 
     @property
     def state(self) -> str:
@@ -687,39 +649,6 @@ class _MediaPlayer(
         return self._position_updated_at if self._is_streaming else None
 
     @property
-    def media_image_url(self) -> str | None:
-        return None
-
-    @property
-    def media_image_remotely_accessible(self) -> bool:
-        return False
-
-    async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
-        if not self._is_streaming:
-            return None, None
-        data = await self._image()
-        return (data, "image/jpeg") if data else (None, None)
-
-    @property
-    def entity_picture(self) -> str | None:
-        if not self._is_streaming:
-            return None
-        if (
-            not self.available
-            or self.coordinator.covers.mode not in ("blur", "full")
-            or not self._entry.options.get("covers", True)
-        ):
-            return None
-        cover = self._resolve_cover_entity()
-        if cover and self.hass is not None:
-            cover_state = self.hass.states.get(cover)
-            if cover_state is not None:
-                pic = cover_state.attributes.get("entity_picture")
-                if isinstance(pic, str) and pic.startswith("/api/image_proxy/"):
-                    return pic
-        return self.media_image_url
-
-    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         data = self.coordinator.data or {}
         scenes = self._scenes
@@ -761,10 +690,6 @@ class _MediaPlayer(
         )
         return attrs
 
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        self._resolve_cover_entity()
-
     def _handle_coordinator_update(self) -> None:
         scene_id = (
             (self._scene.get("id"), self._scene.get("resume_time"))
@@ -782,7 +707,7 @@ class _MediaPlayer(
 
 
 class _SlotMediaPlayer(
-    _Live, CoordinatorEntity[StashPlaybackCoordinator], MediaPlayerEntity
+    PlayerProjection, CoordinatorEntity[StashPlaybackCoordinator], MediaPlayerEntity
 ):
     """Display-only per-slot media player (no real control; supported_features=0).
 
@@ -806,7 +731,6 @@ class _SlotMediaPlayer(
         self._entry = entry
         self._client = client
         self._slot = slot
-        self._cover_entity_id: str | None = None
         self._attr_unique_id = unique_id(
             MODULE_ID, entry.entry_id, uid_slot_media_player(slot)
         )
@@ -842,51 +766,6 @@ class _SlotMediaPlayer(
         return str(sid) if sid is not None else None
 
     @property
-    def media_image_url(self) -> str | None:
-        return None
-
-    @property
-    def media_image_remotely_accessible(self) -> bool:
-        return False
-
-    async def async_get_media_image(self) -> tuple[bytes | None, str | None]:
-        if not self._scene:
-            return None, None
-        data = await self._image()
-        return (data, "image/jpeg") if data else (None, None)
-
-    def _resolve_cover_entity(self) -> str | None:
-        if self._cover_entity_id:
-            return self._cover_entity_id
-        if self.hass is None:
-            return None
-        cover_uid = unique_id(
-            MODULE_ID, self._entry.entry_id, uid_slot_cover(self._slot)
-        )
-        registry = er.async_get(self.hass)
-        self._cover_entity_id = registry.async_get_entity_id("image", DOMAIN, cover_uid)
-        return self._cover_entity_id
-
-    @property
-    def entity_picture(self) -> str | None:
-        if not self._scene:
-            return None
-        if (
-            not self.available
-            or self.coordinator.covers.mode not in ("blur", "full")
-            or not self._entry.options.get("covers", True)
-        ):
-            return None
-        cover = self._resolve_cover_entity()
-        if cover and self.hass is not None:
-            cover_state = self.hass.states.get(cover)
-            if cover_state is not None:
-                pic = cover_state.attributes.get("entity_picture")
-                if isinstance(pic, str) and pic.startswith("/api/image_proxy/"):
-                    return pic
-        return self.media_image_url
-
-    @property
     def extra_state_attributes(self) -> dict[str, Any]:
         scene = self._scene
         if not scene:
@@ -908,7 +787,3 @@ class _SlotMediaPlayer(
             "last_played_at": scene.get("last_played_at"),
             "resume_time": scene.get("resume_time"),
         }
-
-    async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
-        self._resolve_cover_entity()
