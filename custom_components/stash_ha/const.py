@@ -28,7 +28,7 @@ DEFAULT_USE_WEBHOOK = False
 DEFAULT_NSFW_MODE = "blur"
 
 # Playback-detection tuning (see docstring of StashPlaybackCoordinator).
-STREAM_ACTIVITY_GRACE_SECONDS = 60
+STREAM_ACTIVITY_GRACE_SECONDS = 30
 FRESH_PLAY_THRESHOLD_SECONDS = 30
 ACTIVE_SCENE_WINDOW = 10
 
@@ -109,27 +109,12 @@ def uid_slot_media_player(slot: int) -> str:
 # --- GraphQL queries -----------------------------------------------------------
 
 ACTIVE_SCENE_QUERY = """
-query ActiveScene {
-  findScenes(
-    scene_filter: { last_played_at: { modifier: NOT_NULL, value: "" } }
-    filter: { per_page: 10, sort: "last_played_at", direction: DESC }
-  ) {
-    scenes {
-      id
-      title
-      rating100
-      play_count
-      play_duration
-      resume_time
-      last_played_at
-      paths { screenshot }
-      performers { name }
-      tags { name }
-      studio { name }
-      files { duration size width height }
-    }
-  }
+query Activity($ids:[ID!]!, $watch:Boolean!) {
+  findScenes(scene_filter:{last_played_at:{modifier:NOT_NULL,value:""}}
+    filter:{per_page:10,sort:"last_played_at",direction:DESC}){scenes{...Signal}}
+  tracked:findScenes(ids:$ids,filter:{per_page:64}) @include(if:$watch){scenes{...Signal}}
 }
+fragment Signal on Scene { id play_duration last_played_at resume_time play_count }
 """
 
 
