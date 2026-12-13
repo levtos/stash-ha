@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
+import asyncio
 import logging
 from time import monotonic, time
 from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
@@ -117,6 +118,13 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
         self.closed = False
         self.revision = 0
         self.webhook_after = 0
+        self.hints = {}
+        self.storage_lock = asyncio.Lock()
+
+    def hint(self, sid, now):
+        self.hints[sid] = now + 30
+        if len(self.hints) > 10:
+            del self.hints[min(self.hints, key=self.hints.get)]
 
     async def restore(self):
         try:
@@ -140,21 +148,23 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
         if not self.can_save:
             return
         try:
-            await self.store.async_save(self.history.dump())
+            async with self.storage_lock:
+                await self.store.async_save(self.history.dump())
             self.last_save = monotonic()
         except (HomeAssistantError, OSError):
             self.history.error = True
 
     async def clear(self):
         self.revision += 1
-        await self.store.async_remove()
+        async with self.storage_lock:
+            await self.store.async_remove()
         self.history = History()
         self.can_save = True
         self.group = None
         self.last_played = {}
-        self.async_set_updated_data(
-            {**(self.data or {}), "group": None, "last_played": {}}
-        )
+        if self.data:
+            self.data = {**self.data, "group": None, "last_played": {}}
+        self.async_update_listeners()
 
     async def close(self):
         self.closed = True
@@ -211,7 +221,15 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
 
     async def poll(self):
         revision = self.revision
+        now = monotonic()
+        self.hints = {sid: t for sid, t in self.hints.items() if t > now}
         watch = set(self.engine.active)
+        watch.update(sorted(self.hints.keys() - watch)[: max(0, 64 - len(watch))])
+        if self.history.restored and self.history.current:
+            for scene in self.history.current["scenes"]:
+                if len(watch) >= 64:
+                    break
+                watch.add(scene["scene_id"])
         raw = await self.client.query(
             ACTIVE_SCENE_QUERY, {"ids": sorted(watch), "watch": bool(watch)}
         )
@@ -220,6 +238,12 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
         now = monotonic()
         wall = time()
         previous = self.engine.samples.copy()
+        if (
+            self.engine.failed
+            and self.engine.last is not None
+            and now - self.engine.last >= 60
+        ):
+            previous.clear()
         ids = self.engine.update(items, now, wall)
         await self.metadata(set(ids) | ({top} if top else set()), now)
         if self.closed or revision != self.revision:
@@ -249,6 +273,8 @@ class StashPlaybackCoordinator(DataUpdateCoordinator):
                 if sid in previous and items[sid]["duration"] > previous[sid][0]
             }
             changed = self.history.observe(scenes, self.engine.evidence, wall, advanced)
+            if self.history.restored:
+                self.engine.interval = min(self.engine.interval, 5)
             if changed and not self.history.current:
                 self.group = compact(self.history.done, 12000)
                 await self.persist()

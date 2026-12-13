@@ -89,6 +89,7 @@ class Engine:
 
     def failure(self, now, offline):
         self.failed += 1
+        self.idle = None
         self.interval = min(60, min(self.poll, 10) * 2 ** min(6, self.failed - 1))
         self.quality = (
             "unavailable"
@@ -100,11 +101,12 @@ class Engine:
                 self.mapping.pop(sid)
 
     def update(self, items, now, utc):
-        if self.last is not None and now - self.last >= RECOVERY:
+        if self.failed and self.last is not None and now - self.last >= RECOVERY:
             self.samples.clear()
             self.active.clear()
             self.mapping.clear()
             self.missing.clear()
+        self.samples = {k: v for k, v in self.samples.items() if now - v[1] < HISTORY}
         self.last = now
         self.failed = 0
         self.evidence = set()
@@ -122,7 +124,6 @@ class Engine:
                 self.active[sid] = now - age
                 self.evidence.add(sid)
             self.samples[sid] = (item["duration"], now)
-        self.samples = {k: v for k, v in self.samples.items() if now - v[1] < HISTORY}
         for sid, start in list(self.active.items()):
             if now - start >= GRACE:
                 del self.active[sid]
@@ -152,7 +153,7 @@ class Engine:
             self.interval = (
                 self.poll
                 if now - self.idle < 30
-                else min(max(self.poll, 10), self.interval * 2)
+                else min(max(self.poll, 10), max(self.poll, self.interval * 2))
             )
         return visible
 

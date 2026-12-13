@@ -123,7 +123,7 @@ class History:
         self.live = set()
         self.suspended = False
         self.restored = False
-        self.dirty = False
+        self.baseline_at = None
         self.error = False
 
     def load(self, data):
@@ -158,9 +158,19 @@ class History:
             self.current = group = None
             self.live.clear()
             changed = True
+        if group and self.restored and not ids:
+            # One cold baseline says nothing about a player already running.
+            if self.baseline_at is None:
+                self.baseline_at = now
+            if now - self.baseline_at < 20:
+                return False
         if group and self.suspended and ids:
             common = {r["scene_id"] for r in group["scenes"]} & ids
-            if common and self.restored and not common.intersection(advanced):
+            if (
+                common
+                and not common.intersection(advanced)
+                and (self.restored or not evidence)
+            ):
                 return False
             if not common:
                 self.current = group = None
