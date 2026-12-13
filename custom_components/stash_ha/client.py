@@ -1,144 +1,242 @@
-"""Async GraphQL client for the Stash server.
+"""Validated Stash transport. Never propagate server bodies or request URLs."""
 
-Pure transport layer: everything is async + awaits an aiohttp ClientSession.
-No HA imports beyond the type-hinted session. The session is injected so
-tests can replace it with a fake.
-"""
 from __future__ import annotations
 
 import asyncio
 from typing import Any
+from yarl import URL
+from aiohttp import ClientError
 
 
 class StashError(Exception):
-    """Base error for Stash API."""
+    pass
+
+
+class AuthError(StashError):
+    pass
+
+
+class Offline(StashError):
+    pass
+
+
+class Invalid(StashError):
+    pass
+
+
+def endpoint(value):
+    try:
+        url = URL(value)
+        if (
+            url.scheme in ("http", "https")
+            and url.host
+            and url.user is None
+            and not url.query_string
+            and not url.fragment
+            and url.port
+        ):
+            return str(url).rstrip("/")
+    except (ValueError, TypeError):
+        pass
+    raise Invalid("Invalid endpoint")
+
+
+def count(value):
+    if (
+        not isinstance(value, dict)
+        or type(value.get("count")) is not int
+        or value["count"] < 0
+    ):
+        raise Invalid("Invalid count")
+    return value["count"]
 
 
 class StashClient:
-    """Simple async GraphQL client for Stash."""
+    def __init__(self, graphql_url: str, session: Any, api_key: str = ""):
+        self._url = endpoint(graphql_url)
+        self.stash_url = self._url.removesuffix("/graphql")
+        self.session = session
+        self._api_key = api_key.strip()
+        self.groups = "findGroups"
+        self.version = None
 
-    def __init__(self, graphql_url: str, session: Any, api_key: str = "") -> None:
-        self._url = graphql_url.rstrip("/")
-        self._session = session
-        self._api_key = (api_key or "").strip()
-        # Stash returns asset URLs based on its own hostname; we keep the
-        # base (everything except `/graphql`) for url-rewriting in the
-        # coordinator.
-        if self._url.endswith("/graphql"):
-            self._base_url = self._url[: -len("/graphql")]
-        else:
-            self._base_url = self._url
-
-    @property
-    def stash_url(self) -> str:
-        return self._base_url
-
-    def _headers(self) -> dict:
+    def _headers(self):
         return {"ApiKey": self._api_key} if self._api_key else {}
 
-    async def _post(self, query: str, variables: dict | None = None) -> dict[str, Any]:
-        payload: dict[str, Any] = {"query": query}
-        if variables:
-            payload["variables"] = variables
-        async with asyncio.timeout(10):
-            async with self._session.post(
-                self._url, json=payload, headers=self._headers()
-            ) as resp:
-                if resp.status != 200:
-                    text = await resp.text()
-                    raise StashError(f"HTTP {resp.status}: {text}")
-                data = await resp.json()
-        if "errors" in data:
-            raise StashError(f"GraphQL errors: {data['errors']}")
-        return data
-
-    async def _post_allow_errors(self, query: str) -> dict[str, Any]:
-        """Variant that does not raise on partial GraphQL errors; used for
-        endpoints that frequently return harmless errors (e.g. metadata
-        mutations on idle Stash instances)."""
+    async def _post_allow_errors(self, query, variables=None):
         payload = {"query": query}
-        async with asyncio.timeout(10):
-            async with self._session.post(
-                self._url, json=payload, headers=self._headers()
-            ) as resp:
-                if resp.status != 200:
-                    raise StashError(f"HTTP {resp.status}")
-                return await resp.json()
-
-    # ----- queries -----
-    async def validate(self) -> None:
-        await self._post("query { version { version } }")
-
-    async def get_version(self) -> str | None:
-        data = await self._post("query { version { version } }")
+        if variables is not None:
+            payload["variables"] = variables
         try:
-            return str(data["data"]["version"]["version"])
-        except (KeyError, TypeError):
-            return None
+            async with asyncio.timeout(10):
+                async with self.session.post(
+                    self._url,
+                    json=payload,
+                    headers=self._headers(),
+                    allow_redirects=False,
+                ) as response:
+                    if response.status in (401, 403):
+                        raise AuthError("Authorization failed")
+                    if response.status != 200:
+                        raise Offline(f"HTTP {response.status}")
+                    body = await response.json()
+        except (ClientError, TimeoutError, OSError) as exc:
+            raise Offline(type(exc).__name__) from None
+        except (ValueError, TypeError):
+            raise Invalid("Invalid response") from None
+        if not isinstance(body, dict):
+            raise Invalid("Invalid envelope")
+        return body
 
-    async def _count(self, root: str) -> int:
-        data = await self._post(f"query {{ {root} {{ count }} }}")
-        return int(data["data"][root]["count"])
+    async def _post(self, query, variables=None):
+        body = await self._post_allow_errors(query, variables)
+        errors = body.get("errors", [])
+        if errors or not isinstance(errors, list):
+            if isinstance(errors, list) and all(
+                isinstance(e, dict)
+                and isinstance(e.get("extensions"), dict)
+                and e["extensions"].get("code") in ("UNAUTHENTICATED", "FORBIDDEN")
+                for e in errors
+            ):
+                raise AuthError("Authorization failed")
+            raise Invalid("GraphQL errors")
+        if not isinstance(body.get("data"), dict):
+            raise Invalid("Missing data")
+        return body
 
-    async def get_scenes_count(self) -> int:
-        return await self._count("findScenes")
+    async def query(self, query, variables=None):
+        return (await self._post(query, variables))["data"]
 
-    async def get_movies_count(self) -> int:
-        # Stash renamed findMovies → findGroups; try both, allowing errors.
-        raw = await self._post_allow_errors("query { findGroups { count } }")
+    async def get_version(self):
+        data = await self.query("query { version { version } }")
+        obj = data.get("version")
+        if (
+            not isinstance(obj, dict)
+            or not isinstance(obj.get("version"), str)
+            or not obj["version"].strip()
+        ):
+            raise Invalid("Invalid version")
+        return obj["version"]
+
+    async def validate(self):
+        self.version = await self.get_version()
+
+    async def get_scenes_count(self):
+        return count((await self.query("{findScenes{count}}")).get("findScenes"))
+
+    async def _counts(self, other=""):
+        query = "{" + other + self.groups + " { count } }"
+        raw = await self._post_allow_errors(query)
+        errors = raw.get("errors", [])
+        if (
+            errors
+            and self.groups == "findGroups"
+            and isinstance(errors, list)
+            and all(
+                isinstance(e, dict)
+                and 'Cannot query field "findGroups"' in str(e.get("message"))
+                for e in errors
+            )
+        ):
+            self.groups = "findMovies"
+            return await self._counts(other)
+        if (
+            errors
+            or not isinstance(errors, list)
+            or not isinstance(raw.get("data"), dict)
+        ):
+            raise Invalid("GraphQL errors")
+        return raw["data"]
+
+    async def get_movies_count(self):
+        return count((await self._counts()).get(self.groups))
+
+    async def library(self):
+        roots = {
+            "scenes": "findScenes",
+            "performers": "findPerformers",
+            "studios": "findStudios",
+            "tags": "findTags",
+            "images": "findImages",
+            "galleries": "findGalleries",
+            "markers": "findSceneMarkers",
+        }
+        data = await self._counts(
+            "version {version} "
+            + " ".join(r + " {count}" for r in roots.values())
+            + " "
+        )
+        roots["movies"] = self.groups
+        result = {k: count(data.get(r)) for k, r in roots.items()}
+        obj = data.get("version")
+        if (
+            not isinstance(obj, dict)
+            or not isinstance(obj.get("version"), str)
+            or not obj["version"].strip()
+        ):
+            raise Invalid("Invalid version")
+        if self.version and self.version != obj["version"]:
+            self.groups = "findGroups"
+        self.version = obj["version"]
+        return dict(result, version=self.version)
+
+    async def sources(self):
+        data = await self.query("{configuration{general{stashBoxes{name endpoint}}}}")
         try:
-            return int(raw["data"]["findGroups"]["count"])
-        except (KeyError, TypeError, ValueError):
-            pass
-        raw2 = await self._post_allow_errors("query { findMovies { count } }")
-        try:
-            return int(raw2["data"]["findMovies"]["count"])
-        except (KeyError, TypeError, ValueError):
-            return 0
+            boxes = data["configuration"]["general"]["stashBoxes"]
+            if not isinstance(boxes, list):
+                raise Invalid("Invalid sources")
+            return [
+                b["endpoint"]
+                for b in boxes
+                if endpoint(b["endpoint"]) == b["endpoint"].rstrip("/")
+            ]
+        except (KeyError, TypeError, AttributeError):
+            raise Invalid("Invalid sources") from None
 
-    async def get_performers_count(self) -> int:
-        return await self._count("findPerformers")
+    async def mutate(self, field, signature, args, values):
+        value = (
+            await self.query(
+                "mutation(" + signature + "){" + field + "(" + args + ")}", values
+            )
+        ).get(field)
+        if field == "sceneSaveActivity":
+            if value is not True:
+                raise Invalid("Activity rejected")
+        elif not isinstance(value, str) or not value.strip():
+            raise Invalid("Missing job ID")
 
-    async def get_studios_count(self) -> int:
-        return await self._count("findStudios")
-
-    async def get_tags_count(self) -> int:
-        return await self._count("findTags")
-
-    async def get_images_count(self) -> int:
-        return await self._count("findImages")
-
-    async def get_galleries_count(self) -> int:
-        return await self._count("findGalleries")
-
-    async def get_markers_count(self) -> int:
-        return await self._count("findSceneMarkers")
-
-    # ----- mutations -----
-    async def generate_screenshot(self, scene_id: str) -> None:
-        await self._post_allow_errors(
-            f'mutation {{ sceneGenerateScreenshot(id: "{scene_id}") }}'
+    async def generate_screenshot(self, scene_id):
+        await self.mutate(
+            "sceneGenerateScreenshot", "$id:ID!", "id:$id", {"id": scene_id}
         )
 
-    async def save_activity(self, scene_id: str, position: float) -> None:
-        await self._post_allow_errors(
-            f'mutation {{ sceneSaveActivity(id: "{scene_id}", resume_time: {position}) }}'
+    async def save_activity(self, scene_id, position):
+        await self.mutate(
+            "sceneSaveActivity",
+            "$id:ID!,$time:Float!",
+            "id:$id,resume_time:$time",
+            {"id": scene_id, "time": position},
         )
 
-    async def metadata_scan(self) -> None:
-        await self._post("mutation { metadataScan(input:{}) }")
-
-    async def metadata_clean(self) -> None:
-        await self._post('mutation { metadataClean(input: {dryRun: false, paths: ""}) }')
-
-    async def metadata_generate(self) -> None:
-        await self._post("mutation { metadataGenerate(input: {}) }")
-
-    async def metadata_auto_tag(self) -> None:
-        await self._post("mutation { metadataAutoTag(input: {}) }")
-
-    async def metadata_identify(self) -> None:
-        await self._post(
-            'mutation { metadataIdentify(input: { sources: '
-            '[{ source: { stash_box_endpoint: "https://stashdb.org/graphql" } }] }) }'
+    async def metadata(self, action, source=None):
+        suffix = {
+            "metadata_scan": "Scan",
+            "metadata_clean": "Clean",
+            "metadata_generate": "Generate",
+            "metadata_auto_tag": "AutoTag",
+            "metadata_identify": "Identify",
+        }[action]
+        params = {}
+        if suffix == "Clean":
+            params = {"dryRun": False, "paths": [""]}
+        if suffix == "Identify":
+            if not source or source not in await self.sources():
+                raise Invalid("Identify source not approved")
+            params = {"sources": [{"source": {"stash_box_endpoint": source}}]}
+        await self.mutate(
+            "metadata" + suffix,
+            "$input:" + suffix + "MetadataInput!",
+            "input:$input",
+            {"input": params},
         )
