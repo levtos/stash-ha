@@ -1,4 +1,5 @@
 """Constants for the standalone Stash HA integration."""
+
 from __future__ import annotations
 
 from typing import Final
@@ -22,7 +23,7 @@ CONF_USE_WEBHOOK = "use_webhook"
 CONF_NSFW_MODE = "nsfw_mode"
 
 DEFAULT_PLAYER_NAME = "Stash"
-DEFAULT_POLL_INTERVAL = 5            # seconds; >= 2 enforced in coordinator
+DEFAULT_POLL_INTERVAL = 5  # seconds; >= 2 enforced in coordinator
 DEFAULT_LIBRARY_SCAN_INTERVAL = 300  # 5 min
 DEFAULT_USE_WEBHOOK = False
 DEFAULT_NSFW_MODE = "blur"
@@ -105,6 +106,7 @@ def uid_slot_cover(slot: int) -> str:
 
 def uid_slot_media_player(slot: int) -> str:
     return f"slot_{slot}_player"
+
 
 # --- GraphQL queries -----------------------------------------------------------
 

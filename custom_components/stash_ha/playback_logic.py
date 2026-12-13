@@ -14,6 +14,7 @@ Detection rule per scene:
      than FRESH_PLAY_THRESHOLD_SECONDS, treat it as streaming until the next
      poll provides a real delta.
 """
+
 from __future__ import annotations
 
 from typing import Any
@@ -111,7 +112,8 @@ def prune_stale_signals(
     """Drop signal state for scenes we haven't seen in a while. Mutates."""
     cutoff = STREAM_ACTIVITY_GRACE_SECONDS * 2
     stale = [
-        sid for sid, sig in signals.items()
+        sid
+        for sid, sig in signals.items()
         if sid not in seen_ids
         and (now_ts - (sig.get("last_activity_ts") or 0)) > cutoff
     ]
@@ -186,9 +188,7 @@ def slots_view(
     scenes_by_id = {
         str(s.get("id")): s for s in scenes or [] if s.get("id") is not None
     }
-    view: dict[int, dict[str, Any] | None] = {
-        n: None for n in range(1, slot_count + 1)
-    }
+    view: dict[int, dict[str, Any] | None] = {n: None for n in range(1, slot_count + 1)}
     for sid, slot in (mapping or {}).items():
         if 1 <= slot <= slot_count:
             view[slot] = scenes_by_id.get(sid)

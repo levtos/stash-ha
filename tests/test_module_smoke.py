@@ -19,15 +19,18 @@ import pytest
 import voluptuous as vol
 
 
-MODULE_DIR = Path(
-    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-) / "custom_components" / "stash_ha"
+MODULE_DIR = (
+    Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    / "custom_components"
+    / "stash_ha"
+)
 
 
 def _run(coro_fn):
     @wraps(coro_fn)
     def _wrapper(*args, **kwargs):
         return asyncio.run(coro_fn(*args, **kwargs))
+
     return _wrapper
 
 
@@ -55,8 +58,10 @@ def _install_ha_stubs() -> None:
         return fn
 
     for attr, value in (
-        ("HomeAssistant", _HA), ("ServiceCall", _Call),
-        ("callback", _cb), ("Event", object),
+        ("HomeAssistant", _HA),
+        ("ServiceCall", _Call),
+        ("callback", _cb),
+        ("Event", object),
     ):
         if not hasattr(ha_core, attr):
             setattr(ha_core, attr, value)
@@ -79,7 +84,8 @@ def _install_ha_stubs() -> None:
         ha_ce.OptionsFlow = _OptionsFlow
 
     ha_def = sys.modules.setdefault(
-        "homeassistant.data_entry_flow", types.ModuleType("homeassistant.data_entry_flow")
+        "homeassistant.data_entry_flow",
+        types.ModuleType("homeassistant.data_entry_flow"),
     )
     if not hasattr(ha_def, "FlowResult"):
         ha_def.FlowResult = dict
@@ -95,38 +101,54 @@ def _install_ha_stubs() -> None:
     )
 
     class _ESCfg:
-        def __init__(self, **kw): self.kw = kw
+        def __init__(self, **kw):
+            self.kw = kw
 
     class _ES:
-        def __init__(self, cfg=None): self.cfg = cfg
-        def __call__(self, v): return v
+        def __init__(self, cfg=None):
+            self.cfg = cfg
+
+        def __call__(self, v):
+            return v
 
     class _SSCfg:
-        def __init__(self, **kw): self.kw = kw
+        def __init__(self, **kw):
+            self.kw = kw
 
     class _SS:
-        def __init__(self, cfg=None): self.cfg = cfg
-        def __call__(self, v): return v
+        def __init__(self, cfg=None):
+            self.cfg = cfg
+
+        def __call__(self, v):
+            return v
 
     class _SSMode:
         LIST = "list"
         DROPDOWN = "dropdown"
 
     class _TSCfg:
-        def __init__(self, **kw): self.kw = kw
+        def __init__(self, **kw):
+            self.kw = kw
 
     class _TS:
-        def __init__(self, cfg=None): self.cfg = cfg
-        def __call__(self, v): return v
+        def __init__(self, cfg=None):
+            self.cfg = cfg
+
+        def __call__(self, v):
+            return v
 
     class _OS:
-        def __call__(self, v): return v
+        def __call__(self, v):
+            return v
 
     for attr, value in (
-        ("EntitySelector", _ES), ("EntitySelectorConfig", _ESCfg),
-        ("SelectSelector", _SS), ("SelectSelectorConfig", _SSCfg),
+        ("EntitySelector", _ES),
+        ("EntitySelectorConfig", _ESCfg),
+        ("SelectSelector", _SS),
+        ("SelectSelectorConfig", _SSCfg),
         ("SelectSelectorMode", _SSMode),
-        ("TextSelector", _TS), ("TextSelectorConfig", _TSCfg),
+        ("TextSelector", _TS),
+        ("TextSelectorConfig", _TSCfg),
         ("ObjectSelector", _OS),
     ):
         if not hasattr(ha_sel, attr):
@@ -146,7 +168,9 @@ def _install_ha_stubs() -> None:
         types.ModuleType("homeassistant.helpers.aiohttp_client"),
     )
     if not hasattr(ha_aio, "async_get_clientsession"):
-        ha_aio.async_get_clientsession = lambda hass: getattr(hass, "_fake_session", None)
+        ha_aio.async_get_clientsession = lambda hass: getattr(
+            hass, "_fake_session", None
+        )
 
     # HomeAssistantView shell for webhook.py.
     ha_http = sys.modules.setdefault(
@@ -169,6 +193,7 @@ def _install_ha_stubs() -> None:
     aiohttp_web = sys.modules.setdefault("aiohttp.web", types.ModuleType("aiohttp.web"))
 
     class _FakeRequest: ...
+
     class _FakeResponse: ...
 
     if not hasattr(aiohttp_web, "Request"):
@@ -180,6 +205,11 @@ def _install_ha_stubs() -> None:
 
 
 _install_ha_stubs()
+exceptions = sys.modules.setdefault(
+    "homeassistant.exceptions", types.ModuleType("homeassistant.exceptions")
+)
+exceptions.HomeAssistantError = RuntimeError
+exceptions.ServiceValidationError = ValueError
 
 
 def _install_stash_ha_stubs() -> None:
@@ -231,6 +261,7 @@ def _install_coordinator_stub() -> None:
         return bucket.get("runtime") if bucket else None
 
     class _StubLibraryCoordinator: ...
+
     class _StubPlaybackCoordinator: ...
 
     mod.all_stash_runtimes = all_stash_runtimes
@@ -309,13 +340,23 @@ def test_entities_expose_all_15_unique_id_suffixes():
     suffixes = _extract_uid_constants_used(src, sh_const)
     expected = {
         # library
-        "scenes_count", "movies_count", "performers_count", "studios_count",
-        "tags_count", "images_count", "galleries_count", "markers_count",
+        "scenes_count",
+        "movies_count",
+        "performers_count",
+        "studios_count",
+        "tags_count",
+        "images_count",
+        "galleries_count",
+        "markers_count",
         "version",
         # playback
-        "active_streams", "currently_playing", "last_played_title", "last_played_at",
+        "active_streams",
+        "currently_playing",
+        "last_played_title",
+        "last_played_at",
         # image + media_player
-        "cover", "player",
+        "cover",
+        "player",
     }
     assert suffixes == expected, suffixes
 
@@ -404,12 +445,17 @@ class _FakeFlow:
 
 
 class _OkClient:
-    def __init__(self, *_a, **_kw): pass
-    async def validate(self): return None
+    def __init__(self, *_a, **_kw):
+        pass
+
+    async def validate(self):
+        return None
 
 
 class _FailClient:
-    def __init__(self, *_a, **_kw): pass
+    def __init__(self, *_a, **_kw):
+        pass
+
     async def validate(self):
         raise sh_client.StashError("nope")
 
@@ -434,14 +480,16 @@ async def test_config_flow_creates_entry_with_normalised_url(monkeypatch):
     helper = flow_module.ConfigFlowHelper(hass=_FakeHass(), flow=flow)
     await helper.async_step_init()
     monkeypatch.setattr(flow_module, "StashClient", _OkClient)
-    result = await helper.async_step_module_step({
-        "url": "https://stash.example/",
-        "api_key": "secret",
-        "player_name": "Stash",
-        "poll_interval": 5,
-        "use_webhook": True,
-        "nsfw_mode": "blur",
-    })
+    result = await helper.async_step_module_step(
+        {
+            "url": "https://stash.example/",
+            "api_key": "secret",
+            "player_name": "Stash",
+            "poll_interval": 5,
+            "use_webhook": True,
+            "nsfw_mode": "blur",
+        }
+    )
     assert result["type"] == "create_entry"
     assert flow.unique_id == "stash_ha:https://stash.example/graphql"
     assert result["data"]["_module_id"] == "stash_ha"
@@ -492,9 +540,13 @@ async def test_config_flow_aborts_on_duplicate_url(monkeypatch):
 
 def test_services_have_expected_seven_actions():
     assert set(services_module.SERVICES.keys()) == {
-        "metadata_scan", "metadata_clean", "metadata_generate",
-        "metadata_auto_tag", "metadata_identify",
-        "generate_screenshot", "save_activity",
+        "metadata_scan",
+        "metadata_clean",
+        "metadata_generate",
+        "metadata_auto_tag",
+        "metadata_identify",
+        "generate_screenshot",
+        "save_activity",
     }
 
 
@@ -526,11 +578,25 @@ class _RecClient:
         self.screenshots: list[str] = []
         self.activities: list[tuple[str, float]] = []
 
-    async def metadata_scan(self): self.scans += 1
-    async def metadata_clean(self): self.cleans += 1
-    async def metadata_generate(self): self.generates += 1
-    async def metadata_auto_tag(self): self.auto_tags += 1
-    async def metadata_identify(self): self.identifies += 1
+    async def metadata(self, action, source):
+        if action == "metadata_identify":
+            assert source == "approved"
+        await getattr(self, action)()
+
+    async def metadata_scan(self):
+        self.scans += 1
+
+    async def metadata_clean(self):
+        self.cleans += 1
+
+    async def metadata_generate(self):
+        self.generates += 1
+
+    async def metadata_auto_tag(self):
+        self.auto_tags += 1
+
+    async def metadata_identify(self):
+        self.identifies += 1
 
     async def generate_screenshot(self, scene_id):
         self.screenshots.append(scene_id)
@@ -542,6 +608,9 @@ class _RecClient:
 class _RecCoord:
     def __init__(self):
         self.refresh_calls = 0
+
+    def invalidate(self):
+        pass
 
     async def async_request_refresh(self):
         self.refresh_calls += 1
@@ -559,15 +628,31 @@ def _make_hass_with_stash(client: _RecClient, playback: _RecCoord, *, foreign=Fa
             "module_id": "plug_policy_engine",
             "runtime": {"client": _RecClient(), "playback": _RecCoord()},
         }
+
+    def entries(domain):
+        return [
+            types.SimpleNamespace(
+                entry_id=k,
+                state=types.SimpleNamespace(value="loaded"),
+                options={"identify_source": "approved"},
+                runtime_data=types.SimpleNamespace(**v["runtime"]),
+            )
+            for k, v in hass.data["stash_ha"]["entries"].items()
+            if v["module_id"] == domain
+        ]
+
+    hass.config_entries = types.SimpleNamespace(async_entries=entries)
     return hass
 
 
 @_run
-async def test_metadata_scan_fans_out_only_to_stash_clients():
+async def test_metadata_scan_ignores_foreign_entries():
     client = _RecClient()
     coord = _RecCoord()
     hass = _make_hass_with_stash(client, coord, foreign=True)
-    await services_module.SERVICES["metadata_scan"].handler(hass, types.SimpleNamespace(data={}))
+    await services_module.SERVICES["metadata_scan"].handler(
+        hass, types.SimpleNamespace(data={})
+    )
     assert client.scans == 1
     # The sibling plug_policy_engine runtime must be ignored.
     foreign_client = hass.data["stash_ha"]["entries"]["e2"]["runtime"]["client"]
@@ -586,7 +671,9 @@ async def test_metadata_actions_each_route_to_their_client_method():
         ("metadata_auto_tag", "auto_tags"),
         ("metadata_identify", "identifies"),
     ):
-        await services_module.SERVICES[action].handler(hass, types.SimpleNamespace(data={}))
+        await services_module.SERVICES[action].handler(
+            hass, types.SimpleNamespace(data={})
+        )
         assert getattr(client, attr) == 1, action
 
 
@@ -612,3 +699,20 @@ async def test_save_activity_calls_client_and_refreshes():
     )
     assert client.activities == [("42", 17.5)]
     assert coord.refresh_calls == 1
+
+
+@_run
+async def test_two_servers_require_explicit_destination():
+    first, second = _RecClient(), _RecClient()
+    hass = _make_hass_with_stash(first, _RecCoord())
+    hass.data["stash_ha"]["entries"]["e2"] = {
+        "module_id": "stash_ha",
+        "runtime": {"client": second, "playback": _RecCoord()},
+    }
+    fn = services_module.SERVICES["metadata_clean"].handler
+    for data in ({}, {"config_entry_id": "missing"}):
+        with pytest.raises(ValueError):
+            await fn(hass, types.SimpleNamespace(data=data))
+    assert first.cleans == second.cleans == 0
+    await fn(hass, types.SimpleNamespace(data={"config_entry_id": "e2"}))
+    assert first.cleans == 0 and second.cleans == 1

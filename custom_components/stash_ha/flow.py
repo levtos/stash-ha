@@ -8,6 +8,7 @@ Add-Flow (1 Schritt `module_step`): URL + optionaler API-Key + optionaler
 Player-Name + Poll-Intervall + Webhook-Flag + NSFW-Mode. Validierung über
 `StashClient.validate()` (kurze GraphQL-Query auf `version`).
 """
+
 from __future__ import annotations
 
 import logging
@@ -41,37 +42,57 @@ _LOGGER = logging.getLogger(__name__)
 
 def _user_schema(defaults: dict[str, Any] | None = None) -> vol.Schema:
     d = defaults or {}
-    return vol.Schema({
-        vol.Required(CONF_URL, default=d.get(CONF_URL, "")): str,
-        vol.Optional(CONF_API_KEY, default=d.get(CONF_API_KEY, "")): str,
-        vol.Optional(CONF_PLAYER_NAME, default=d.get(CONF_PLAYER_NAME, DEFAULT_PLAYER_NAME)): str,
-        vol.Optional(CONF_POLL_INTERVAL, default=d.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)):
-            vol.All(int, vol.Range(min=2, max=300)),
-        vol.Optional(CONF_USE_WEBHOOK, default=d.get(CONF_USE_WEBHOOK, DEFAULT_USE_WEBHOOK)): bool,
-        vol.Optional(CONF_NSFW_MODE, default=d.get(CONF_NSFW_MODE, DEFAULT_NSFW_MODE)):
-            selector.SelectSelector(
+    return vol.Schema(
+        {
+            vol.Required(CONF_URL, default=d.get(CONF_URL, "")): str,
+            vol.Optional(CONF_API_KEY, default=d.get(CONF_API_KEY, "")): str,
+            vol.Optional(
+                CONF_PLAYER_NAME, default=d.get(CONF_PLAYER_NAME, DEFAULT_PLAYER_NAME)
+            ): str,
+            vol.Optional(
+                CONF_POLL_INTERVAL,
+                default=d.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
+            ): vol.All(int, vol.Range(min=2, max=300)),
+            vol.Optional(
+                CONF_USE_WEBHOOK, default=d.get(CONF_USE_WEBHOOK, DEFAULT_USE_WEBHOOK)
+            ): bool,
+            vol.Optional(
+                CONF_NSFW_MODE, default=d.get(CONF_NSFW_MODE, DEFAULT_NSFW_MODE)
+            ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=NSFW_MODES,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
-    })
+        }
+    )
 
 
 def _options_schema(opts: dict[str, Any]) -> vol.Schema:
-    return vol.Schema({
-        vol.Optional(CONF_PLAYER_NAME, default=opts.get(CONF_PLAYER_NAME, DEFAULT_PLAYER_NAME)): str,
-        vol.Optional(CONF_POLL_INTERVAL, default=opts.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)):
-            vol.All(int, vol.Range(min=2, max=300)),
-        vol.Optional(CONF_USE_WEBHOOK, default=opts.get(CONF_USE_WEBHOOK, DEFAULT_USE_WEBHOOK)): bool,
-        vol.Optional(CONF_NSFW_MODE, default=opts.get(CONF_NSFW_MODE, DEFAULT_NSFW_MODE)):
-            selector.SelectSelector(
+    return vol.Schema(
+        {
+            vol.Optional(
+                CONF_PLAYER_NAME,
+                default=opts.get(CONF_PLAYER_NAME, DEFAULT_PLAYER_NAME),
+            ): str,
+            vol.Optional(
+                CONF_POLL_INTERVAL,
+                default=opts.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL),
+            ): vol.All(int, vol.Range(min=2, max=300)),
+            vol.Optional(
+                CONF_USE_WEBHOOK,
+                default=opts.get(CONF_USE_WEBHOOK, DEFAULT_USE_WEBHOOK),
+            ): bool,
+            vol.Optional(
+                CONF_NSFW_MODE, default=opts.get(CONF_NSFW_MODE, DEFAULT_NSFW_MODE)
+            ): selector.SelectSelector(
                 selector.SelectSelectorConfig(
                     options=NSFW_MODES,
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
             ),
-    })
+        }
+    )
 
 
 def _normalised_url(raw_url: str) -> str:
@@ -96,13 +117,17 @@ class ConfigFlowHelper:
 
     async def async_step_init(self) -> FlowResult:
         return self.flow.async_show_form(
-            step_id="module_step", data_schema=_user_schema(),
+            step_id="module_step",
+            data_schema=_user_schema(),
         )
 
-    async def async_step_module_step(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_module_step(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
         if user_input is None:
             return self.flow.async_show_form(
-                step_id="module_step", data_schema=_user_schema(),
+                step_id="module_step",
+                data_schema=_user_schema(),
             )
 
         url = _normalised_url(user_input.get(CONF_URL, ""))
@@ -144,8 +169,12 @@ class ConfigFlowHelper:
         }
         options = {
             CONF_PLAYER_NAME: user_input.get(CONF_PLAYER_NAME, DEFAULT_PLAYER_NAME),
-            CONF_POLL_INTERVAL: int(user_input.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)),
-            CONF_USE_WEBHOOK: bool(user_input.get(CONF_USE_WEBHOOK, DEFAULT_USE_WEBHOOK)),
+            CONF_POLL_INTERVAL: int(
+                user_input.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)
+            ),
+            CONF_USE_WEBHOOK: bool(
+                user_input.get(CONF_USE_WEBHOOK, DEFAULT_USE_WEBHOOK)
+            ),
             CONF_NSFW_MODE: user_input.get(CONF_NSFW_MODE, DEFAULT_NSFW_MODE),
         }
         return self.flow.async_create_entry(title=title, data=data, options=options)
@@ -157,14 +186,19 @@ class ConfigFlowHelper:
 
 
 class OptionsFlowHelper:
-    def __init__(self, hass: HomeAssistant, entry: ConfigEntry, flow: OptionsFlow) -> None:
+    def __init__(
+        self, hass: HomeAssistant, entry: ConfigEntry, flow: OptionsFlow
+    ) -> None:
         self.hass = hass
         self.entry = entry
         self.flow = flow
 
-    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+    async def async_step_init(
+        self, user_input: dict[str, Any] | None = None
+    ) -> FlowResult:
         if user_input is not None:
             return self.flow.async_create_entry(title="", data=user_input)
         return self.flow.async_show_form(
-            step_id="init", data_schema=_options_schema(self.entry.options),
+            step_id="init",
+            data_schema=_options_schema(self.entry.options),
         )

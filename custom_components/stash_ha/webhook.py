@@ -1,47 +1,42 @@
-"""Webhook view für Stash → Home Assistant.
+"""One HA route. Only loaded entries with a matching credential can refresh."""
 
-URL: `/api/stash_ha/stash_ha/webhook/<entry_id>`.
-
-Stash kann nach jedem `sceneSaveActivity` einen POST schicken; wir lösen
-darauf einen sofortigen Coordinator-Refresh aus.
-"""
 from __future__ import annotations
-
-import logging
-
+from time import monotonic
+from secrets import compare_digest
 from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
-from homeassistant.core import HomeAssistant
-
-from .const import DATA_ENTRIES, DOMAIN, MODULE_ID
-
-_LOGGER = logging.getLogger(__name__)
+from .const import DOMAIN, MODULE_ID, CONF_USE_WEBHOOK
 
 
-def webhook_url(entry_id: str) -> str:
+def webhook_url(entry_id):
     return f"/api/{DOMAIN}/{MODULE_ID}/webhook/{entry_id}"
 
 
 class StashWebhookView(HomeAssistantView):
-    """Triggert sofortiges Refresh des Playback-Coordinators."""
-
     requires_auth = False
+    url = webhook_url("{entry_id}")
+    name = f"api:{DOMAIN}:refresh"
 
-    def __init__(self, hass: HomeAssistant, entry_id: str) -> None:
+    def __init__(self, hass):
         self.hass = hass
-        self.entry_id = entry_id
-        self.url = webhook_url(entry_id)
-        self.name = f"api:{DOMAIN}:{MODULE_ID}:webhook:{entry_id}"
 
-    async def post(self, request: web.Request) -> web.Response:
-        try:
-            await request.json(content_type=None)
-        except Exception:  # noqa: BLE001
-            pass
-        bucket = self.hass.data.get(DOMAIN, {}).get(DATA_ENTRIES, {}).get(self.entry_id)
-        runtime = bucket.get("runtime") if bucket else None
-        if runtime:
-            coord = runtime.get("playback")
-            if coord:
-                self.hass.async_create_task(coord.async_request_refresh())
-        return self.json({"ok": True})
+    async def post(self, request, entry_id):
+        entry = self.hass.config_entries.async_get_entry(entry_id)
+        if (
+            not entry
+            or entry.domain != DOMAIN
+            or entry.state.value != "loaded"
+            or not entry.options.get(CONF_USE_WEBHOOK)
+        ):
+            raise web.HTTPNotFound()
+        secret = entry.data.get("webhook_secret")
+        supplied = request.headers.get("X-Stash-Webhook", "")
+        if not secret or not compare_digest(secret.encode(), supplied.encode()):
+            raise web.HTTPForbidden()
+        playback = entry.runtime_data.playback
+        now = monotonic()
+        if playback.closed or now < playback.webhook_after:
+            raise web.HTTPTooManyRequests()
+        playback.webhook_after = now + 2
+        await playback.async_request_refresh()
+        return web.Response(status=204)

@@ -1,14 +1,18 @@
 """Stash HA standalone Home Assistant integration."""
+
 from __future__ import annotations
 
 import logging
+import secrets
+from dataclasses import dataclass
+from .coordinator import store_for
 from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.core import ServiceCall
-from homeassistant.exceptions import ConfigEntryNotReady
+
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.typing import ConfigType
 
@@ -19,7 +23,6 @@ from .const import (
     CONF_POLL_INTERVAL,
     CONF_URL,
     CONF_USE_WEBHOOK,
-    DATA_ENTRIES,
     DATA_SERVICES_REGISTERED,
     DEFAULT_POLL_INTERVAL,
     DOMAIN,
@@ -34,7 +37,11 @@ from .webhook import StashWebhookView
 
 _LOGGER = logging.getLogger(__name__)
 
-PLATFORMS: tuple[Platform, ...] = (Platform.SENSOR, Platform.IMAGE, Platform.MEDIA_PLAYER)
+PLATFORMS: tuple[Platform, ...] = (
+    Platform.SENSOR,
+    Platform.IMAGE,
+    Platform.MEDIA_PLAYER,
+)
 
 __all__ = [
     "SPEC",
@@ -47,68 +54,71 @@ __all__ = [
 ]
 
 
-async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
-    hass.data.setdefault(
-        DOMAIN,
-        {DATA_ENTRIES: {}, DATA_SERVICES_REGISTERED: False},
-    )
+@dataclass(slots=True)
+class Runtime:
+    client: StashClient
+    playback: StashPlaybackCoordinator
+    library: StashLibraryCoordinator | None
+
+
+type StashEntry = ConfigEntry[Runtime]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    hass.data.setdefault(DOMAIN, {})
+    hass.http.register_view(StashWebhookView(hass))
     await _async_register_services(hass)
     return True
 
 
-async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    hass.data.setdefault(
-        DOMAIN,
-        {DATA_ENTRIES: {}, DATA_SERVICES_REGISTERED: False},
+async def async_setup_entry(hass: HomeAssistant, entry: StashEntry) -> bool:
+    if entry.options.get(CONF_USE_WEBHOOK) and not entry.data.get("webhook_secret"):
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, "webhook_secret": secrets.token_urlsafe(32)}
+        )
+    client = StashClient(
+        entry.data[CONF_URL],
+        async_get_clientsession(hass),
+        entry.data.get(CONF_API_KEY, ""),
     )
-    session = async_get_clientsession(hass)
-    graphql_url: str = entry.data[CONF_URL]
-    api_key: str = entry.data.get(CONF_API_KEY, "") or ""
-
-    client = StashClient(graphql_url, session, api_key)
-    poll_interval = int(entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL))
-    playback = StashPlaybackCoordinator(hass, client, entry, poll_interval)
-    library = StashLibraryCoordinator(hass, client, entry)
-
+    playback = StashPlaybackCoordinator(
+        hass,
+        client,
+        entry,
+        int(entry.options.get(CONF_POLL_INTERVAL, DEFAULT_POLL_INTERVAL)),
+    )
+    library = (
+        StashLibraryCoordinator(hass, client, entry)
+        if entry.options.get("statistics", True)
+        else None
+    )
+    entry.runtime_data = Runtime(client, playback, library)
+    await playback.restore()
+    await playback.async_refresh()
+    if library:
+        await library.async_refresh()
     try:
-        await playback.async_config_entry_first_refresh()
-        await library.async_config_entry_first_refresh()
-    except Exception as err:  # noqa: BLE001
-        raise ConfigEntryNotReady(str(err)) from err
-
-    bucket = hass.data[DOMAIN][DATA_ENTRIES].setdefault(entry.entry_id, {})
-    bucket["module_id"] = MODULE_ID
-    runtime = {
-        "client": client,
-        "playback": playback,
-        "library": library,
-    }
-    bucket["runtime"] = runtime
-
-    if entry.options.get(CONF_USE_WEBHOOK, False):
-        view = StashWebhookView(hass, entry.entry_id)
-        hass.http.register_view(view)
-        runtime["webhook_view"] = view
-
+        await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    except BaseException:
+        await playback.close()
+        raise
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    _LOGGER.info("Stash HA connected to %s", graphql_url)
     return True
 
 
-async def _async_options_updated(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Reload entry when options change so poll_interval / webhook take effect."""
+async def _async_options_updated(hass, entry):
     await hass.config_entries.async_reload(entry.entry_id)
 
 
-async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
-    unload_ok = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
-    if not unload_ok:
+async def async_unload_entry(hass, entry: StashEntry):
+    if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
-    bucket = hass.data.get(DOMAIN, {}).get(DATA_ENTRIES, {}).get(entry.entry_id)
-    if bucket:
-        bucket.pop("runtime", None)
+    await entry.runtime_data.playback.close()
     return True
+
+
+async def async_remove_entry(hass, entry):
+    await store_for(hass, entry).async_remove()
 
 
 async def _async_register_services(hass: HomeAssistant) -> None:
