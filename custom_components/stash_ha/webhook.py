@@ -29,7 +29,7 @@ class StashWebhookView(HomeAssistantView):
             or not entry.options.get(CONF_USE_WEBHOOK)
         ):
             raise web.HTTPNotFound()
-        secret = entry.data.get("webhook_secret")
+        secret = entry.options.get("webhook_secret")
         supplied = request.headers.get("X-Stash-Webhook", "")
         if not secret or not compare_digest(secret.encode(), supplied.encode()):
             raise web.HTTPForbidden()
@@ -37,6 +37,11 @@ class StashWebhookView(HomeAssistantView):
         now = monotonic()
         if playback.closed or now < playback.webhook_after:
             raise web.HTTPTooManyRequests()
+        hint = request.headers.get("X-Stash-Scene")
+        if hint is not None:
+            if not hint.isascii() or not hint.isdigit() or len(hint) > 20:
+                raise web.HTTPBadRequest()
+            playback.hint(hint, now)
         playback.webhook_after = now + 2
         await playback.async_request_refresh()
         return web.Response(status=204)

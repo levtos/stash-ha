@@ -72,9 +72,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: StashEntry) -> bool:
-    if entry.options.get(CONF_USE_WEBHOOK) and not entry.data.get("webhook_secret"):
+    if entry.options.get(CONF_USE_WEBHOOK) and not entry.options.get("webhook_secret"):
         hass.config_entries.async_update_entry(
-            entry, data={**entry.data, "webhook_secret": secrets.token_urlsafe(32)}
+            entry,
+            options={**entry.options, "webhook_secret": secrets.token_urlsafe(32)},
         )
     client = StashClient(
         entry.data[CONF_URL],

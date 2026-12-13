@@ -109,7 +109,7 @@ async def test_webhook(hass):
         assert await hass.config_entries.async_setup(entry.entry_id)
         with pytest.raises(web.HTTPForbidden):
             await view.post(request, entry.entry_id)
-        request.headers["X-Stash-Webhook"] = entry.data["webhook_secret"]
+        request.headers["X-Stash-Webhook"] = entry.options["webhook_secret"]
         assert (await view.post(request, entry.entry_id)).status == 204
         with pytest.raises(web.HTTPTooManyRequests):
             await view.post(request, entry.entry_id)
@@ -176,3 +176,78 @@ async def test_live_and_restore(hass):
         assert entry.runtime_data.playback.history.done["distinct_count"] == 1
         assert state("active_streams").state == "unavailable"
         assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_new_config_options_and_privacy(hass):
+    from homeassistant import config_entries
+    from homeassistant.data_entry_flow import FlowResultType
+    from custom_components.stash_ha.diagnostics import (
+        async_get_config_entry_diagnostics,
+    )
+
+    with (
+        patch.object(StashClient, "validate", return_value=None),
+        patch.object(StashClient, "query", empty),
+    ):
+        result = await hass.config_entries.flow.async_init(
+            "stash_ha", context={"source": config_entries.SOURCE_USER}
+        )
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"url": "https://example.invalid", "api_key": "test-key"}
+        )
+        assert result["type"] == FlowResultType.CREATE_ENTRY
+        await hass.async_block_till_done()
+        entry = result["result"]
+        assert entry.options["slots"] == 2 and not entry.options["statistics"]
+        assert entry.state is ConfigEntryState.LOADED
+        assert (
+            len(er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id))
+            == 12
+        )
+        options = hass.config_entries.options
+        result = await options.async_init(entry.entry_id)
+        result = await options.async_configure(
+            result["flow_id"],
+            {
+                "slots": 1,
+                "legacy": False,
+                "statistics": False,
+                "covers": False,
+                "use_webhook": True,
+                "identify": False,
+                "clear_history": True,
+            },
+        )
+        assert result["step_id"] == "confirm"
+        secret = result["description_placeholders"]["secret"]
+        result = await options.async_configure(result["flow_id"], {"confirm": True})
+        await hass.async_block_till_done()
+        assert entry.options["webhook_secret"] == secret and len(secret) > 32
+        assert entry.runtime_data.playback.engine.slots == 1
+        snapshot = str(await async_get_config_entry_diagnostics(hass, entry))
+        for value in (secret, "test-key", "example.invalid", entry.entry_id):
+            assert value not in snapshot
+        assert await hass.config_entries.async_unload(entry.entry_id)
+
+
+async def test_multiple_entries(hass):
+    a, b = [config(hass, {"statistics": False}) for _ in range(2)]
+    from homeassistant.exceptions import ServiceValidationError
+
+    with (
+        patch.object(StashClient, "query", empty),
+        patch.object(StashClient, "metadata", autospec=True) as action,
+    ):
+        for entry in (a, b):
+            assert await hass.config_entries.async_setup(entry.entry_id)
+        with pytest.raises(ServiceValidationError):
+            await hass.services.async_call(
+                "stash_ha", "metadata_clean", {}, blocking=True
+            )
+        action.assert_not_called()
+        await hass.services.async_call(
+            "stash_ha", "metadata_clean", {"config_entry_id": b.entry_id}, blocking=True
+        )
+        action.assert_awaited_once_with(b.runtime_data.client, "metadata_clean", None)
+        for entry in (a, b):
+            assert await hass.config_entries.async_unload(entry.entry_id)
