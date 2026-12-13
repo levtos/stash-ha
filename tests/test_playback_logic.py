@@ -44,9 +44,9 @@ def test_parse_play_duration_normalises(raw, expected):
 def test_is_streaming_within_grace_window():
     now = 1000.0
     assert P.is_streaming(now - 10.0, now) is True
-    # Grace window is STREAM_ACTIVITY_GRACE_SECONDS = 60.
-    assert P.is_streaming(now - 59.9, now) is True
-    assert P.is_streaming(now - 60.1, now) is False
+    # Grace window is STREAM_ACTIVITY_GRACE_SECONDS = 30.
+    assert P.is_streaming(now - 29.9, now) is True
+    assert P.is_streaming(now - 30.1, now) is False
     assert P.is_streaming(None, now) is False
 
 
@@ -83,7 +83,7 @@ def test_play_duration_advance_marks_streaming():
     now = 1000.0
     result = P.evaluate_scene_signal(
         play_duration=50.0,
-        prev_signal={"play_duration": 40.0, "last_activity_ts": now - 30},
+        prev_signal={"play_duration": 40.0, "last_activity_ts": now - 29},
         last_played_age_s=120.0,
         now_ts=now,
     )
@@ -96,13 +96,13 @@ def test_play_duration_stagnates_keeps_prev_activity_ts():
     now = 1000.0
     result = P.evaluate_scene_signal(
         play_duration=40.0,
-        prev_signal={"play_duration": 40.0, "last_activity_ts": now - 30},
+        prev_signal={"play_duration": 40.0, "last_activity_ts": now - 29},
         last_played_age_s=120.0,
         now_ts=now,
     )
     assert result["delta_advanced"] is False
     # last_activity_ts is preserved → still streaming within the grace window.
-    assert result["last_activity_ts"] == now - 30
+    assert result["last_activity_ts"] == now - 29
     assert result["streaming"] is True
 
 
@@ -123,9 +123,9 @@ def test_play_duration_stagnates_past_grace_drops_to_idle():
 def test_prune_stale_signals_keeps_seen_and_drops_old():
     now = 1000.0
     signals = {
-        "a": {"play_duration": 1.0, "last_activity_ts": now - 30},
+        "a": {"play_duration": 1.0, "last_activity_ts": now - 29},
         "b": {"play_duration": 2.0, "last_activity_ts": now - 500},  # very stale
-        "c": {"play_duration": 3.0, "last_activity_ts": now - 30},
+        "c": {"play_duration": 3.0, "last_activity_ts": now - 29},
     }
     P.prune_stale_signals(signals, seen_ids={"a"}, now_ts=now)
     # `a` was just seen, keeps state. `b` was not seen and is past 2*grace → drop.

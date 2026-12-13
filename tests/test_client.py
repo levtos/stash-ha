@@ -21,6 +21,7 @@ def _run(coro_fn):
     @wraps(coro_fn)
     def _wrapper(*args, **kwargs):
         return asyncio.run(coro_fn(*args, **kwargs))
+
     return _wrapper
 
 
@@ -48,7 +49,8 @@ class _FakeSession:
         self._responses = list(responses)
         self.calls: list[dict] = []
 
-    def post(self, url, *, json=None, headers=None):
+    def post(self, url, *, json=None, headers=None, allow_redirects=True):
+        assert allow_redirects is False
         self.calls.append({"url": url, "json": json, "headers": dict(headers or {})})
         if not self._responses:
             raise AssertionError("No more fake responses queued")
@@ -145,32 +147,41 @@ async def test_get_movies_count_prefers_find_groups():
 
 @_run
 async def test_get_movies_count_falls_back_to_find_movies():
-    session = _FakeSession([
-        # First attempt: findGroups errors out.
-        (200, {"errors": [{"message": "no field"}]}),
-        # Fallback: findMovies works.
-        (200, {"data": {"findMovies": {"count": 3}}}),
-    ])
+    session = _FakeSession(
+        [
+            # First attempt: findGroups errors out.
+            (200, {"errors": [{"message": 'Cannot query field "findGroups"'}]}),
+            # Fallback: findMovies works.
+            (200, {"data": {"findMovies": {"count": 3}}}),
+        ]
+    )
     c = M.StashClient("https://x/graphql", session)
     assert await c.get_movies_count() == 3
 
 
 @_run
-async def test_get_movies_count_returns_zero_when_both_fail():
-    session = _FakeSession([
-        (200, {"errors": [{"message": "no findGroups"}]}),
-        (200, {"errors": [{"message": "no findMovies"}]}),
-    ])
+async def test_get_movies_count_rejects_both_failures():
+    session = _FakeSession(
+        [
+            (200, {"errors": [{"message": 'Cannot query field "findGroups"'}]}),
+            (200, {"errors": [{"message": "no findMovies"}]}),
+        ]
+    )
     c = M.StashClient("https://x/graphql", session)
-    assert await c.get_movies_count() == 0
+    with pytest.raises(M.Invalid):
+        await c.get_movies_count()
+    assert len(session.calls) == 2
 
 
 @_run
-async def test_get_version_returns_string_or_none():
-    session = _FakeSession([
-        (200, {"data": {"version": {"version": "0.31.1"}}}),
-        (200, {"data": {"version": None}}),
-    ])
+async def test_get_version_returns_string_or_error():
+    session = _FakeSession(
+        [
+            (200, {"data": {"version": {"version": "0.31.1"}}}),
+            (200, {"data": {"version": None}}),
+        ]
+    )
     c = M.StashClient("https://x/graphql", session)
     assert await c.get_version() == "0.31.1"
-    assert await c.get_version() is None
+    with pytest.raises(M.Invalid):
+        await c.get_version()

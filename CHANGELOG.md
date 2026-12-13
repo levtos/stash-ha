@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0 - 2026-12-13
+
+- Neue Icons und Logos für helle und dunkle Oberflächen ersetzen das bisherige Branding. Alle Varianten liegen auch in hoher Auflösung vor.
+- Der Aktivitätsnachlauf sinkt von 60 auf 30 Sekunden. Bei Fehlern bleibt der Wiedergabestatus von bestätigter Inaktivität unterscheidbar.
+- Neue Installationen starten mit zwei Slots. Bestehende Installationen behalten ihre Entitäten. Für Prisma bitte vier Player beibehalten.
+- „Last Played“ enthält die letzte Wiedergabegruppe. Die lokalen Gruppen lassen sich in den Optionen löschen.
+- Bibliotheksstatistiken sind optional. Die Bildverarbeitung nutzt einen gemeinsamen Arbeitsspeicher-Cache. Bei einem Fehler im Unschärfemodus bleibt das Original geschützt.
+- Vor dem Update bitte die README prüfen. Webhooks benötigen den Header X-Stash-Webhook. Bei mehreren Servern ist config_entry_id erforderlich. Identify braucht eine freigegebene Quelle. Karten mit direkten Bild-URLs und Titelfilter für „Kein Stream aktiv“ prüfen.
+
 ## 0.7.1 - 2026-10-25
 
 - Fetch global and per-slot media-player covers through the existing authenticated, NSFW-aware cover helper instead of HA's unauthenticated screenshot fetch.

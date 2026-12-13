@@ -7,9 +7,13 @@
           "url": "Stash URL",
           "api_key": "API key",
           "player_name": "Player name",
-          "poll_interval": "Poll interval",
-          "use_webhook": "Use webhook",
-          "nsfw_mode": "NSFW mode"
+          "poll_interval": "Poll interval (seconds)",
+          "nsfw_mode": "Cover privacy",
+          "use_webhook": "Enable webhook",
+          "slots": "Dashboard slots (Prisma requires four)",
+          "legacy": "Legacy slot sensors",
+          "statistics": "Library statistics and version",
+          "covers": "Separate image entities"
         }
       },
       "module_step": {
@@ -18,31 +22,76 @@
           "url": "Stash URL",
           "api_key": "API key",
           "player_name": "Player name",
-          "poll_interval": "Poll interval",
-          "use_webhook": "Use webhook",
-          "nsfw_mode": "NSFW mode"
+          "poll_interval": "Poll interval (seconds)",
+          "nsfw_mode": "Cover privacy",
+          "use_webhook": "Enable webhook",
+          "slots": "Dashboard slots (Prisma requires four)",
+          "legacy": "Legacy slot sensors",
+          "statistics": "Library statistics and version",
+          "covers": "Separate image entities"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reauthenticate",
+        "data": {
+          "api_key": "API key"
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure credentials",
+        "data": {
+          "url": "Stash URL",
+          "api_key": "API key"
         }
       }
     },
     "error": {
-      "cannot_connect": "Could not connect to Stash.",
-      "invalid_url": "Invalid URL."
+      "invalid_auth": "Access denied.",
+      "invalid_url": "Invalid URL.",
+      "cannot_connect": "No valid response from Stash.",
+      "different_server": "Add a separate entry for a different server."
     },
     "abort": {
-      "already_configured": "This Stash server is already configured."
+      "already_configured": "Already configured.",
+      "reauth_successful": "Reauthenticated.",
+      "reconfigure_successful": "Credentials updated."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Stash HA options",
+        "title": "Stash HA",
         "data": {
           "player_name": "Player name",
-          "poll_interval": "Poll interval",
-          "use_webhook": "Use webhook",
-          "nsfw_mode": "NSFW mode"
+          "poll_interval": "Poll interval (seconds)",
+          "nsfw_mode": "Cover privacy",
+          "use_webhook": "Enable webhook",
+          "slots": "Dashboard slots (Prisma requires four)",
+          "legacy": "Legacy slot sensors",
+          "statistics": "Library statistics and version",
+          "covers": "Separate image entities",
+          "rotate": "Rotate webhook secret",
+          "clear_history": "Erase local playback groups",
+          "identify": "Allow an external Identify source until revoked"
+        }
+      },
+      "source": {
+        "title": "Approved Stash Box",
+        "data": {
+          "identify_source": "Media metadata destination"
+        }
+      },
+      "confirm": {
+        "title": "Confirm changes",
+        "description": "Check unpublished entities (Prisma, Classifier, cards)\n\n{affected}\n\nIdentify may send media data to this destination until revoked\n\n{destination}\n\nErase groups {delete}\n\nKeep private. Use X-Stash-Webhook over TLS\n\n`{secret}`",
+        "data": {
+          "confirm": "Apply changes"
         }
       }
+    },
+    "abort": {
+      "no_sources": "No valid Stash Box available.",
+      "cancelled": "Cancelled."
     }
   }
 }

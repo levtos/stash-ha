@@ -1,186 +1,313 @@
-"""Two coordinators für Stash HA: Library-Statistik + Playback-Erkennung."""
+"""Independent polling loops and storage for a single config entry."""
+
 from __future__ import annotations
 
-import logging
 from datetime import timedelta
-from typing import Any
-
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.core import HomeAssistant
+import asyncio
+import logging
+from time import monotonic, time
+from homeassistant.exceptions import ConfigEntryAuthFailed, HomeAssistantError
+from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.util import dt as dt_util
-
-from .client import StashClient
+from .client import AuthError, Offline, StashError, Invalid
 from .const import (
     ACTIVE_SCENE_QUERY,
-    DATA_ENTRIES,
     DEFAULT_LIBRARY_SCAN_INTERVAL,
     DOMAIN,
-    MODULE_ID,
-    SLOT_COUNT,
+    CONF_NSFW_MODE,
 )
-from .playback_logic import (
-    assign_slots,
-    evaluate_scene_signal,
-    parse_play_duration,
-    prune_stale_signals,
-    rewrite_url,
-    slots_view,
-    summarise_last_played,
-)
+from .covers import Covers
+from .engine import Engine, signals, rows, number
+from .history import History, compact
+from .playback_logic import summarise_last_played
 
 _LOGGER = logging.getLogger(__name__)
+DETAILS = """query Details($ids:[ID!]!){
+findScenes(ids:$ids,filter:{per_page:65}){
+scenes{id title rating100 paths{screenshot} performers{name} tags{name} studio{name} files{duration width height}}}}
+"""
 
 
-class StashLibraryCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Polls library statistics every 5 minutes."""
+def store_for(hass, entry):
+    return Store(hass, 1, f"{DOMAIN}.{entry.entry_id}.playback", private=True)
 
-    def __init__(self, hass: HomeAssistant, client: StashClient, entry: ConfigEntry) -> None:
+
+def clean(item):
+    def string(v):
+        return v if isinstance(v, str) and v.strip() else None
+
+    def names(group):
+        values = item.get(group)
+        return (
+            [
+                {"name": r["name"]}
+                for r in values
+                if isinstance(r, dict) and string(r.get("name"))
+            ]
+            if isinstance(values, list)
+            else []
+        )
+
+    def field(key, name):
+        obj = item.get(key)
+        return string(obj.get(name)) if isinstance(obj, dict) else None
+
+    files = item.get("files")
+    file = (
+        files[0]
+        if isinstance(files, list) and files and isinstance(files[0], dict)
+        else {}
+    )
+    rating = item.get("rating100")
+    return {
+        "title": string(item.get("title")),
+        "studio": {"name": field("studio", "name")}
+        if field("studio", "name")
+        else None,
+        "paths": {"screenshot": field("paths", "screenshot")},
+        "performers": names("performers"),
+        "tags": names("tags"),
+        "rating100": rating if number(rating) and rating <= 100 else None,
+        "files": [
+            {k: file[k] for k in ("duration", "width", "height") if number(file.get(k))}
+        ],
+    }
+
+
+class StashLibraryCoordinator(DataUpdateCoordinator):
+    def __init__(self, hass, client, entry):
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_{MODULE_ID}_lib_{entry.entry_id}",
+            name="Stash library",
+            config_entry=entry,
+            always_update=False,
             update_interval=timedelta(seconds=DEFAULT_LIBRARY_SCAN_INTERVAL),
         )
         self.client = client
 
-    async def _async_update_data(self) -> dict[str, Any]:
+    async def _async_update_data(self):
         try:
-            return {
-                "scenes":     await self.client.get_scenes_count(),
-                "movies":     await self.client.get_movies_count(),
-                "performers": await self.client.get_performers_count(),
-                "studios":    await self.client.get_studios_count(),
-                "tags":       await self.client.get_tags_count(),
-                "images":     await self.client.get_images_count(),
-                "galleries":  await self.client.get_galleries_count(),
-                "markers":    await self.client.get_markers_count(),
-                "version":    await self.client.get_version(),
-            }
-        except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"Library update failed: {err}") from err
+            return await self.client.library()
+        except AuthError:
+            raise ConfigEntryAuthFailed from None
+        except StashError as err:
+            raise UpdateFailed(type(err).__name__) from None
 
 
-class StashPlaybackCoordinator(DataUpdateCoordinator[dict[str, Any]]):
-    """Polls Stash for active playback via play_duration deltas.
-
-    See ``playback_logic`` for the detection rules.
-    """
-
-    def __init__(
-        self,
-        hass: HomeAssistant,
-        client: StashClient,
-        entry: ConfigEntry,
-        poll_interval: int,
-    ) -> None:
+class StashPlaybackCoordinator(DataUpdateCoordinator):
+    def __init__(self, hass, client, entry, poll_interval):
         super().__init__(
             hass,
             _LOGGER,
-            name=f"{DOMAIN}_{MODULE_ID}_pb_{entry.entry_id}",
-            update_interval=timedelta(seconds=max(2, poll_interval)),
+            name="Stash playback",
+            config_entry=entry,
+            always_update=False,
+            update_interval=timedelta(seconds=poll_interval),
         )
         self.client = client
-        # scene_id -> {"play_duration": float, "last_activity_ts": float}
-        self._scene_signals: dict[str, dict[str, Any]] = {}
-        # scene_id -> slot number (1..SLOT_COUNT); sticky across polls.
-        self._slot_map: dict[str, int] = {}
+        self.engine = Engine(entry.options.get("slots", 4), poll_interval)
+        self.covers = Covers(hass, client, entry.options.get(CONF_NSFW_MODE, "blur"))
+        self.details = {}
+        self.history = History()
+        self.store = store_for(hass, entry)
+        self.can_save = True
+        self.last_save = 0
+        self.last_played = {}
+        self.group = None
+        self.closed = False
+        self.revision = 0
+        self.webhook_after = 0
+        self.detail_retry = {}
+        self._slow_retry = 5
+        self.hints = {}
+        self.storage_lock = asyncio.Lock()
 
-    def _fix_paths(self, scene: dict) -> dict:
-        paths = scene.get("paths") or {}
-        screenshot = paths.get("screenshot")
-        if screenshot:
-            paths["screenshot"] = rewrite_url(self.client.stash_url, screenshot)
-            scene["paths"] = paths
-        return scene
+    def hint(self, sid, now):
+        self.hints[sid] = now + 30
+        if len(self.hints) > 10:
+            del self.hints[min(self.hints, key=self.hints.get)]
 
-    async def _async_update_data(self) -> dict[str, Any]:
+    async def restore(self):
         try:
-            raw = await self.client._post_allow_errors(ACTIVE_SCENE_QUERY)
-            scenes_raw = (
-                ((raw.get("data") or {}).get("findScenes") or {}).get("scenes") or []
+            self.history.load(await self.store.async_load())
+        except (HomeAssistantError, ValueError, OSError):
+            self.can_save = False
+            self.history.error = True
+        self.group = compact(self.history.done, 12000)
+        if self.group:
+            last = max(
+                self.history.done["scenes"], key=lambda row: row["last_observed_at"]
             )
-        except Exception as err:  # noqa: BLE001
-            raise UpdateFailed(f"Playback update failed: {err}") from err
-
-        now = dt_util.utcnow()
-        now_ts = now.timestamp()
-
-        streaming_scenes: list[dict] = []
-        active_scene_ids: set[str] = set()
-        seen_ids: set[str] = set()
-
-        for raw_scene in scenes_raw:
-            sid_val = raw_scene.get("id")
-            if sid_val is None:
-                continue
-            sid = str(sid_val)
-            seen_ids.add(sid)
-
-            scene = self._fix_paths(dict(raw_scene))
-            play_duration = parse_play_duration(scene.get("play_duration"))
-
-            last_played_age_s: float | None = None
-            lpa = scene.get("last_played_at")
-            if lpa:
-                lp_dt = dt_util.parse_datetime(lpa)
-                if lp_dt is not None:
-                    last_played_age_s = (now - lp_dt).total_seconds()
-
-            result = evaluate_scene_signal(
-                play_duration=play_duration,
-                prev_signal=self._scene_signals.get(sid),
-                last_played_age_s=last_played_age_s,
-                now_ts=now_ts,
-            )
-            self._scene_signals[sid] = {
-                "play_duration": result["play_duration"],
-                "last_activity_ts": result["last_activity_ts"],
+            self.last_played = {
+                "id": last["scene_id"],
+                "title": last.get("title"),
+                "last_played_at": last.get("last_played_at"),
+                "studio": last.get("studio"),
+                "performers": last.get("performers", []),
             }
 
-            if result["streaming"]:
-                scene["_is_streaming"] = True
-                streaming_scenes.append(scene)
-                active_scene_ids.add(sid)
+    async def persist(self):
+        if not self.can_save:
+            return
+        try:
+            async with self.storage_lock:
+                await self.store.async_save(self.history.dump())
+            self.last_save = monotonic()
+        except (HomeAssistantError, OSError):
+            self.history.error = True
 
-        prune_stale_signals(self._scene_signals, seen_ids, now_ts)
+    async def clear(self):
+        self.revision += 1
+        async with self.storage_lock:
+            await self.store.async_remove()
+        self.history = History()
+        self.can_save = True
+        self.group = None
+        self.last_played = {}
+        if self.data:
+            self.data = {**self.data, "group": None, "last_played": {}}
+        self.async_update_listeners()
 
-        # Sticky scene_id -> slot assignment for the fixed slot title sensors.
-        self._slot_map = assign_slots(streaming_scenes, self._slot_map, SLOT_COUNT)
-        slots = slots_view(streaming_scenes, self._slot_map, SLOT_COUNT)
+    async def close(self):
+        self.closed = True
+        self.revision += 1
+        await self.covers.close()
+        if self.history.current:
+            self.history.suspend()
+            await self.persist()
 
-        last_played_summary: dict | None = None
-        if scenes_raw:
-            top = self._fix_paths(dict(scenes_raw[0]))
-            last_played_summary = summarise_last_played(top)
+    def invalidate(self):
+        self.details.clear()
+        self.detail_retry.clear()
+        self.covers.invalidate()
+        self.revision += 1
 
-        return {
-            "scenes": streaming_scenes,
-            "is_streaming": bool(active_scene_ids),
-            "active_scene_ids": active_scene_ids,
-            "active_stream_count": len(active_scene_ids),
-            "slots": slots,
-            "slot_overflow": max(0, len(active_scene_ids) - SLOT_COUNT),
-            "last_played": last_played_summary,
+    async def metadata(self, ids, now):
+        self.details = {
+            sid: v for sid, v in self.details.items() if sid in ids and now - v[0] < 300
         }
+        self.detail_retry = {
+            sid: t for sid, t in self.detail_retry.items() if sid in ids and t > now
+        }
+        need = sorted(ids - self.details.keys() - self.detail_retry.keys())
+        if not need:
+            return
+        generation = self.revision
+        try:
+            values = rows(await self.client.query(DETAILS, {"ids": need}))
+        except AuthError:
+            raise
+        except StashError:
+            self.detail_retry.update({sid: now + self._slow_retry for sid in need})
+            self._slow_retry = min(self._slow_retry * 2, 60)
+            return
+        self._slow_retry = 5
+        if generation != self.revision:
+            return
+        for sid in need:
+            if sid in values:
+                self.details[sid] = (now, clean(values[sid]))
+            else:
+                self.detail_retry[sid] = now + 30
 
+    async def _async_update_data(self):
+        try:
+            return await self.poll()
+        except AuthError:
+            self.history.suspend()
+            self.engine.failure(monotonic(), True)
+            raise ConfigEntryAuthFailed from None
+        except StashError as err:
+            self.history.suspend()
+            self.engine.failure(monotonic(), isinstance(err, Offline))
+            if self.engine.quality == "unknown":
+                return {
+                    "quality": "unknown",
+                    "last_played": self.last_played,
+                    "group": self.group,
+                }
+            raise UpdateFailed(type(err).__name__) from None
+        finally:
+            self.update_interval = timedelta(seconds=self.engine.interval)
 
-# ------------------------------------------------------------------- lookups
+    async def poll(self):
+        revision = self.revision
+        now = monotonic()
+        self.hints = {sid: t for sid, t in self.hints.items() if t > now}
+        watch = set(self.engine.active)
+        watch.update(sorted(self.hints.keys() - watch)[: max(0, 64 - len(watch))])
+        if self.history.restored and self.history.current:
+            for scene in self.history.current["scenes"]:
+                if len(watch) >= 64:
+                    break
+                watch.add(scene["scene_id"])
+        raw = await self.client.query(
+            ACTIVE_SCENE_QUERY, {"ids": sorted(watch), "watch": bool(watch)}
+        )
+        items = signals(raw, watch)
+        top = next(iter(rows(raw)), None)
+        now = monotonic()
+        wall = time()
+        previous = self.engine.samples.copy()
+        if (
+            self.engine.failed
+            and self.engine.last is not None
+            and now - self.engine.last >= 60
+        ):
+            previous.clear()
+        ids = self.engine.update(items, now, wall)
+        await self.metadata(set(ids) | ({top} if top else set()), now)
+        if self.closed or revision != self.revision:
+            raise Invalid("Discarded snapshot")
 
+        def scene(sid):
+            detail = self.details.get(sid, (None, {}))[1]
+            return {
+                **detail,
+                **{
+                    k: v
+                    for k, v in items[sid].items()
+                    if k not in ("stamp", "duration")
+                },
+            }
 
-def runtime_from_hass(hass: HomeAssistant, entry_id: str) -> dict[str, Any] | None:
-    bucket = hass.data.get(DOMAIN, {}).get(DATA_ENTRIES, {}).get(entry_id)
-    if not bucket:
-        return None
-    return bucket.get("runtime")
-
-
-def all_stash_runtimes(hass: HomeAssistant) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for bucket in hass.data.get(DOMAIN, {}).get(DATA_ENTRIES, {}).values():
-        if bucket.get("module_id") != MODULE_ID:
-            continue
-        rt = bucket.get("runtime")
-        if rt is not None:
-            out.append(rt)
-    return out
+        scenes = [scene(sid) for sid in ids]
+        if top and top in self.details:
+            self.last_played = summarise_last_played(scene(top))
+            self.last_played.pop("screenshot", None)
+        if top and top not in self.details and self.last_played.get("id") != top:
+            self.last_played = {
+                "id": top,
+                "last_played_at": items[top]["last_played_at"],
+            }
+        if self.engine.missing:
+            self.history.suspend()
+        else:
+            advanced = {
+                sid
+                for sid in self.engine.evidence
+                if sid in previous and items[sid]["duration"] > previous[sid][0]
+            }
+            changed = self.history.observe(scenes, self.engine.evidence, wall, advanced)
+            if self.history.restored:
+                self.engine.interval = min(self.engine.interval, 5)
+            if changed and not self.history.current:
+                self.group = compact(self.history.done, 12000)
+                await self.persist()
+            elif self.history.current and self.can_save:
+                if now - self.last_save >= 30:
+                    await self.persist()
+                elif changed:
+                    self.store.async_delay_save(self.history.dump, 5)
+        return {
+            **self.engine.project(scenes),
+            "last_played": self.last_played,
+            "group": self.group,
+            "image_revision": (
+                self.covers.generation,
+                tuple(
+                    (sid, self.details[sid][0]) for sid in ids if sid in self.details
+                ),
+            ),
+        }

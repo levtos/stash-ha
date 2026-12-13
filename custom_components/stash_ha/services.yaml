@@ -1,30 +1,78 @@
 metadata_scan:
   name: Metadata scan
-  description: Start a Stash metadata scan on all configured Stash servers.
+  description: Start a Stash metadata scan on the selected Stash server.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
 
 metadata_clean:
   name: Metadata clean
-  description: Start Stash metadata cleanup on all configured Stash servers.
+  description: Start Stash metadata cleanup on the selected Stash server.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
 
 metadata_generate:
   name: Metadata generate
-  description: Generate Stash metadata on all configured Stash servers.
+  description: Generate Stash metadata on the selected Stash server.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
 
 metadata_auto_tag:
   name: Metadata auto tag
-  description: Auto-tag metadata on all configured Stash servers.
+  description: Auto-tag metadata on the selected Stash server.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
 
 metadata_identify:
   name: Metadata identify
-  description: Run metadata identification on all configured Stash servers.
+  description: Run metadata identification on the selected Stash server.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
 
 generate_screenshot:
   name: Generate screenshot
   description: Generate a screenshot for a Stash scene and refresh playback state.
   fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
     scene_id:
       name: Scene ID
       description: Stash scene ID.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
       required: true
       selector:
         text:
@@ -33,15 +81,35 @@ save_activity:
   name: Save activity
   description: Save playback activity for a Stash scene and refresh playback state.
   fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
     scene_id:
       name: Scene ID
       description: Stash scene ID.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
       required: true
       selector:
         text:
     position:
       name: Position
       description: Playback position in seconds.
+  fields:
+    config_entry_id:
+      name: Stash server
+      description: Required when multiple entries exist.
+      selector:
+        config_entry:
+          integration: stash_ha
       required: true
       selector:
         number:

@@ -1,0 +1,97 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Stash HA",
+        "data": {
+          "url": "Stash URL",
+          "api_key": "API-Schlüssel",
+          "player_name": "Playername",
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "nsfw_mode": "Bildschutz",
+          "use_webhook": "Webhook aktivieren",
+          "slots": "Dashboard-Slots (Prisma benötigt vier)",
+          "legacy": "Zusätzliche Slot-Sensoren",
+          "statistics": "Bibliotheksstatistik und Version",
+          "covers": "Separate Bildentitäten"
+        }
+      },
+      "module_step": {
+        "title": "Stash HA",
+        "data": {
+          "url": "Stash URL",
+          "api_key": "API-Schlüssel",
+          "player_name": "Playername",
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "nsfw_mode": "Bildschutz",
+          "use_webhook": "Webhook aktivieren",
+          "slots": "Dashboard-Slots (Prisma benötigt vier)",
+          "legacy": "Zusätzliche Slot-Sensoren",
+          "statistics": "Bibliotheksstatistik und Version",
+          "covers": "Separate Bildentitäten"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Neu anmelden",
+        "data": {
+          "api_key": "API-Schlüssel"
+        }
+      },
+      "reconfigure": {
+        "title": "Zugang neu konfigurieren",
+        "data": {
+          "url": "Stash URL",
+          "api_key": "API-Schlüssel"
+        }
+      }
+    },
+    "error": {
+      "invalid_auth": "Zugriff verweigert.",
+      "invalid_url": "Ungültige Adresse.",
+      "cannot_connect": "Keine gültige Antwort von Stash.",
+      "different_server": "Für einen anderen Server einen eigenen Eintrag anlegen."
+    },
+    "abort": {
+      "already_configured": "Server bereits eingerichtet.",
+      "reauth_successful": "Neu angemeldet.",
+      "reconfigure_successful": "Zugang aktualisiert."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Stash HA",
+        "data": {
+          "player_name": "Playername",
+          "poll_interval": "Abfrageintervall (Sekunden)",
+          "nsfw_mode": "Bildschutz",
+          "use_webhook": "Webhook aktivieren",
+          "slots": "Dashboard-Slots (Prisma benötigt vier)",
+          "legacy": "Zusätzliche Slot-Sensoren",
+          "statistics": "Bibliotheksstatistik und Version",
+          "covers": "Separate Bildentitäten",
+          "rotate": "Webhook-Geheimnis ersetzen",
+          "clear_history": "Lokale Wiedergabegruppen löschen",
+          "identify": "Externe Identify-Quelle dauerhaft erlauben"
+        }
+      },
+      "source": {
+        "title": "Freigegebene Stash-Box",
+        "data": {
+          "identify_source": "Ziel für Mediendaten"
+        }
+      },
+      "confirm": {
+        "title": "Änderungen bestätigen",
+        "description": "Nicht veröffentlichte Entitäten prüfen (Prisma, Classifier, Karten)\n\n{affected}\n\nStash darf bei Identify Mediendaten an dieses Ziel senden (bis Widerruf)\n\n{destination}\n\nLokale Gruppen löschen {delete}\n\nGeheim halten. Nur per TLS im Header X-Stash-Webhook verwenden\n\n`{secret}`",
+        "data": {
+          "confirm": "Änderungen übernehmen"
+        }
+      }
+    },
+    "abort": {
+      "no_sources": "Keine gültige Stash-Box verfügbar.",
+      "cancelled": "Abgebrochen."
+    }
+  }
+}
