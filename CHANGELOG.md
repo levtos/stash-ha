@@ -2,11 +2,12 @@
 
 ## 0.8.0 - 2026-12-13
 
-- Infer recent playback with a 30-second grace window, sticky configurable slots, explicit fault handling and bounded recovery. Preserve single titles and existing registry identities.
-- Add a lean two-slot setup for new entries. Keep full legacy defaults on upgrades. Publish structured slot attributes and an erasable last playback group in per-entry HA storage.
-- Batch library queries, fetch details on demand and share normalized images in a bounded RAM cache. Remove raw picture fallbacks. Blur failures return no image.
-- Migration required for webhook senders (X-Stash-Webhook), multi-server writes (config_entry_id), Identify (explicit configured destination) and consumers of raw screenshot URLs. Check title watcher idle exclusions and retain four slots for Prisma.
-- Add credential flows, redacted diagnostics and real Home Assistant integration tests. See README before upgrading.
+- Neue Icons und Logos für helle und dunkle Oberflächen ersetzen das bisherige Branding. Alle Varianten liegen auch in hoher Auflösung vor.
+- Der Aktivitätsnachlauf sinkt von 60 auf 30 Sekunden. Bei Fehlern bleibt der Wiedergabestatus von bestätigter Inaktivität unterscheidbar.
+- Neue Installationen starten mit zwei Slots. Bestehende Installationen behalten ihre Entitäten. Für Prisma bitte vier Player beibehalten.
+- „Last Played“ enthält die letzte Wiedergabegruppe. Die lokalen Gruppen lassen sich in den Optionen löschen.
+- Bibliotheksstatistiken sind optional. Die Bildverarbeitung nutzt einen gemeinsamen Arbeitsspeicher-Cache. Bei einem Fehler im Unschärfemodus bleibt das Original geschützt.
+- Vor dem Update bitte die README prüfen. Webhooks benötigen den Header X-Stash-Webhook. Bei mehreren Servern ist config_entry_id erforderlich. Identify braucht eine freigegebene Quelle. Karten mit direkten Bild-URLs und Titelfilter für „Kein Stream aktiv“ prüfen.
 
 ## 0.7.1 - 2026-10-25
 
