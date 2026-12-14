@@ -66,13 +66,6 @@ generate_screenshot:
     scene_id:
       name: Scene ID
       description: Stash scene ID.
-  fields:
-    config_entry_id:
-      name: Stash server
-      description: Required when multiple entries exist.
-      selector:
-        config_entry:
-          integration: stash_ha
       required: true
       selector:
         text:
@@ -90,26 +83,12 @@ save_activity:
     scene_id:
       name: Scene ID
       description: Stash scene ID.
-  fields:
-    config_entry_id:
-      name: Stash server
-      description: Required when multiple entries exist.
-      selector:
-        config_entry:
-          integration: stash_ha
       required: true
       selector:
         text:
     position:
       name: Position
       description: Playback position in seconds.
-  fields:
-    config_entry_id:
-      name: Stash server
-      description: Required when multiple entries exist.
-      selector:
-        config_entry:
-          integration: stash_ha
       required: true
       selector:
         number:
