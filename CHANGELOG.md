@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.1 - 2026-12-14
+
+- Die Aktionen „Generate screenshot“ und „Save activity“ zeigen wieder die Serverauswahl und die Szenen-ID. Bei „Save activity“ lässt sich auch die Position in Sekunden eingeben.
+- Die Warnungen über doppelte YAML-Schlüssel beim Laden der Aktionsbeschreibungen entfallen.
+
 ## 0.8.0 - 2026-12-13
 
 - Neue Icons und Logos für helle und dunkle Oberflächen ersetzen das bisherige Branding. Alle Varianten liegen auch in hoher Auflösung vor.
