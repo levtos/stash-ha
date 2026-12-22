@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8.2 - 2026-12-22
+
+- Stash fragt auch im Leerlauf im eingestellten Takt ab, statt nach 30 Sekunden auf 10 Sekunden zu verlangsamen. Beim Standardtakt wird der Start einer Wiedergabe dadurch bis zu 5 Sekunden früher erkannt.
+- Bei Verbindungsfehlern verlängern sich die Abstände weiterhin auf bis zu 60 Sekunden.
+
 ## 0.8.1 - 2026-12-14
 
 - Die Aktionen „Generate screenshot“ und „Save activity“ zeigen wieder die Serverauswahl und die Szenen-ID. Bei „Save activity“ lässt sich auch die Position in Sekunden eingeben.

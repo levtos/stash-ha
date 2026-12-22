@@ -37,15 +37,16 @@ def test_missing():
 def test_recovery_and_poll():
     e = Engine(2, 5)
     e.update(items(a=1), 0, 0)
-    e.update(items(a=1), 30, 30)
-    assert e.interval == 10
+    for now in (30, 60, 600):
+        e.update(items(a=1), now, now)
+        assert e.interval == 5
     for i, p in enumerate([5, 10, 20, 40, 60, 60]):
-        e.failure(31 + i, True)
+        e.failure(601 + i, True)
         assert e.interval == p and e.quality == "unavailable"
-    assert not e.update(items(a=50), 91, 91)
-    assert e.update(items(a=51), 96, 96) == ["a"]
+    assert not e.update(items(a=50), 661, 661)
+    assert e.update(items(a=51), 666, 666) == ["a"]
     assert e.interval == 5
-    e.failure(97, False)
+    e.failure(667, False)
     assert e.quality == "stale"
 
 

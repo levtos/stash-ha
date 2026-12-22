@@ -96,9 +96,9 @@ Alle Fristen sind unabhängige Parameter. Live-Fristen laufen monoton. Für hist
 
 ### Adaptives Polling
 
-P ist der konfigurierte Takt. Bei Aktivität und 30 s nach bestätigtem Übergang in Idle P verwenden. Neue Aktivität setzt die Idle-Rampe zurück. Danach pro gültigem Idle-Poll verdoppeln bis max(P, 10 s). Bei P ≥ 10 s keine zusätzliche Idle-Verzögerung. Ein gültiger Hinweis zieht nur einen Refresh vor. Fehlerfolge ab min(P, 10 s) exponentiell bis 60 s, Erfolg setzt den Fehlerzähler zurück. Auth-Fehler gehen in Reauth. Ein Scheduler bündelt Fälligkeiten und verhindert parallele Retries.
+P ist der konfigurierte Takt. Seit 0.8.2 gilt P bei Aktivität und im gesamten Leerlauf (Entscheidung Benni). Die frühere Idle-Rampe bis max(P, 10 s) entfällt. Ein gültiger Hinweis zieht nur einen Refresh vor. Fehlerfolge ab min(P, 10 s) exponentiell bis 60 s, Erfolg setzt den Fehlerzähler zurück. Auth-Fehler gehen in Reauth. Ein Scheduler bündelt Fälligkeiten und verhindert parallele Retries.
 
-Bei P = 5 s erhöht sich der maximale reine Pollanteil im langen Idle für dauerhaft sichtbare Änderungen von etwa 5 auf 10 s, zuzüglich Laufzeit und Scheduling. Bei einem bereits beobachteten Kandidaten kommen je nach Trigger bis zu zehn gezählte Sekunden des Webplayers hinzu. Für ungezählte oder verdrängte Szenen existiert keine allgemeine Latenzgarantie. Im Test kurze Wiedergaben über alle Pollphasen vergleichen. Bei zusätzlichen systematischen Ausfällen den Idle-Takt auf P begrenzen.
+Bei P = 5 s beträgt der maximale reine Pollanteil für dauerhaft sichtbare Änderungen auch im langen Idle etwa 5 s, zuzüglich Laufzeit und Scheduling. Bei einem bereits beobachteten Kandidaten kommen je nach Trigger bis zu zehn gezählte Sekunden des Webplayers hinzu. Für ungezählte oder verdrängte Szenen existiert keine allgemeine Latenzgarantie. Im Test kurze Wiedergaben über alle Pollphasen vergleichen.
 
 ### Zustände und letzte Wiedergabegruppe
 
@@ -155,7 +155,7 @@ Heute können Fehler in _blur_image_bytes und _fetch_cover_bytes das Original li
 
 | Kennzahl | 0.7.1 | Entwurfsziel 0.8.0 |
 |---|---|---|
-| Stetiger Betrieb pro Stunde, P = 5 s | 720 Playback + 12 × 9 Statistik = 828 HTTP-Requests, mit Movies-Fallback 840 | 720 + 12 = 732 aktiv oder 360 + 12 = 372 langes Idle im Vollprofil, schlank 720 bzw. 360, jeweils plus Detail-, Capability- und Zusatzabrufe |
+| Stetiger Betrieb pro Stunde, P = 5 s | 720 Playback + 12 × 9 Statistik = 828 HTTP-Requests, mit Movies-Fallback 840 | 720 + 12 = 732 im Vollprofil, schlank 720, aktiv und seit 0.8.2 auch im langen Idle (zuvor 372 bzw. 360), jeweils plus Detail-, Capability- und Zusatzabrufe |
 | Identische Playback-Snapshots | Bis 34 Listener-Aufrufe je Poll bei vollständig aktivierten Entities | Keine Benachrichtigung für gleiche Projektion bei unveränderter Verfügbarkeit |
 | Deckungsgleiche Abrufe global und Slot, je Bild und Player | Vier unabhängige GETs bei vier direkten Methodenaufrufen | Ein GET innerhalb gültiger Cachegeneration |
 | Ungültige findScenes-Antwort | Fehlender Pfad kann als leere Liste erscheinen | Unknown, Stale oder Unavailable, keine simulierte Beendigung |
