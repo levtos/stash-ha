@@ -1,4 +1,4 @@
-# Stash HA 0.8.1
+# Stash HA 0.8.2
 
 Home Assistant custom integration for local Stash servers. Add **Stash HA** in Devices & services, enter the server URL (with or without /graphql) and optional API key. Use a trusted HTTPS endpoint without embedded credentials or query parameters. The display-only player infers recent activity. It cannot control playback or prove a pause, a stop or a client session.
 

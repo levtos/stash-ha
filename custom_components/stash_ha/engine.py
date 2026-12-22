@@ -84,14 +84,12 @@ class Engine:
         self.mapping = {}
         self.missing = {}
         self.last = None
-        self.idle = None
         self.failed = 0
         self.quality = "unknown"
         self.evidence = set()
 
     def failure(self, now, offline):
         self.failed += 1
-        self.idle = None
         self.interval = min(60, min(self.poll, 10) * 2 ** min(6, self.failed - 1))
         self.quality = (
             "unavailable"
@@ -152,18 +150,10 @@ class Engine:
             [{"id": s} for s in visible + reserved], self.mapping, self.slots
         )
         self.quality = "stale" if self.missing else ("active" if visible else "idle")
+        self.interval = self.poll
         if self.active:
-            self.idle = None
             self.interval = max(
                 1, min(self.poll, min(t + GRACE - now for t in self.active.values()))
-            )
-        else:
-            if self.idle is None:
-                self.idle = now
-            self.interval = (
-                self.poll
-                if now - self.idle < 30
-                else min(max(self.poll, 10), max(self.poll, self.interval * 2))
             )
         return visible
 
